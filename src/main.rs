@@ -1,4 +1,4 @@
-use crossterm::{event::{self, Event, KeyCode, KeyEvent, KeyEventKind}, style::Stylize, terminal}; // crossterm
+use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind}; // crossterm
 use std::io; // input
 
 use ratatui::{
@@ -33,7 +33,7 @@ impl App { // TODO: understand why this is
     }
 
     fn draw(&self, frame: &mut Frame) {
-        todo!();
+        frame.render_widget(self, frame.area());
     }
 
     fn handle_events(&mut self) -> io::Result<()> {
@@ -41,7 +41,7 @@ impl App { // TODO: understand why this is
     }
 }
 
-impl Widget for &App {
+impl Widget for &App { // UHHHHHHHHHH
     fn render(self, area: Rect, buf: &mut Buffer) {
         let title = Line::from(" MY lil counter app ".bold());
         let instructions = Line::from(vec![
@@ -56,5 +56,12 @@ impl Widget for &App {
         .title(title.centered())
         .title_bottom(instructions.centered())
         .border_set(border::THICK);
+
+        let counter_text = Text::from(vec![Line::from(vec!["Value: ".into(), self.counter.to_string().yellow(),])]);
+
+        Paragraph::new(counter_text)
+        .centered()
+        .block(block)
+        .render(area, buf); // uhhh
     }
 }
