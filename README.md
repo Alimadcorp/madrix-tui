@@ -22,7 +22,7 @@ download the latest release [here](https://github.com/Alimadcorp/madrix-tui/rele
 
 ## build manually
 
-install Cargo if you dont have it already:
+### install Cargo if you dont have it already:
 
 on windows, download and run [rustup](https://rust-lang.org/install.html)
 
@@ -37,7 +37,7 @@ to make sure it is installed:
 cargo --version
 ```
 
-then:
+### then:
 
 ```sh
 git clone https://github.com/Alimadcorp/madrix-tui
