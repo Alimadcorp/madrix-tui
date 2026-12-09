@@ -1,6 +1,16 @@
-use std::io;
+// madrix-tui
+// rewrite of the p5js game Madrix (https://alimad.itch.io/madrix)
+// written by Muhammad Ali
+// December 10th, 2026
+// github: https://github.com/Alimadcorp/madrix-tui
 
-use ratatui::DefaultTerminal;
+// bring ratatui and crossterm items into scope
+use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind};
+use ratatui::{
+    DefaultTerminal, Frame, buffer::Buffer, layout::Rect, style::{Color, Modifier, Style, Stylize}, widgets::Widget,
+};
+// bring math and time utilities into scope
+use std::io;
 
 struct Game {
     exit: bool,
