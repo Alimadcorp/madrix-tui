@@ -1,4 +1,4 @@
-use crossterm::{event::{self, Event, KeyCode, KeyEvent, KeyEventKind}, terminal}; // crossterm
+use crossterm::{event::{self, Event, KeyCode, KeyEvent, KeyEventKind}, style::Stylize, terminal}; // crossterm
 use std::io; // input
 
 use ratatui::{
@@ -38,5 +38,23 @@ impl App { // TODO: understand why this is
 
     fn handle_events(&mut self) -> io::Result<()> {
         todo!();
+    }
+}
+
+impl Widget for &App {
+    fn render(self, area: Rect, buf: &mut Buffer) {
+        let title = Line::from(" MY lil counter app ".bold());
+        let instructions = Line::from(vec![
+            " Decrement ".bold(),
+            "<Left>".bold().bold(), // double bold??
+            " Increment ".bold(),
+            "<Right>".bold().bold(),
+            " Quit ".bold(),
+            "Q".bold().bold(),
+        ]);
+        let block = Block::bordered()
+        .title(title.centered())
+        .title_bottom(instructions.centered())
+        .border_set(border::THICK);
     }
 }
