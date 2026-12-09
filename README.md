@@ -16,11 +16,11 @@ since the submission to Melon Jam 5, here are the few additions im planning to m
 - the game no longer hurts your eyes (probably)
 - have a better score window, and a high score storage
 
-## playing
+## play
 
 download the latest release [here](https://github.com/Alimadcorp/madrix-tui/releases/latest)
 
-## building manually
+## build manually
 
 install Cargo if you dont have it already:
 
