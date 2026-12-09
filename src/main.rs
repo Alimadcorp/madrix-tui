@@ -7,7 +7,7 @@
 // bring ratatui and crossterm items into scope
 use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind};
 use ratatui::{
-    DefaultTerminal, Frame, buffer::Buffer, layout::Rect, style::{Color, Modifier, Style, Stylize}, widgets::Widget,
+    DefaultTerminal, Frame, buffer::Buffer, layout::Rect, style::{Color, Modifier, Style}, widgets::Widget,
 };
 // bring math and time utilities into scope
 use std::io;
