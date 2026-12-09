@@ -15,7 +15,7 @@ use ratatui::{
 
 #[derive(Debug, Default)]
 pub struct App { // store app state
-    counter: u8,
+    counter: u64,
     exit: bool,
 }
 
@@ -36,8 +36,33 @@ impl App { // TODO: understand why this is
         frame.render_widget(self, frame.area());
     }
 
+    // handle user input
     fn handle_events(&mut self) -> io::Result<()> {
-        todo!();
+        match event::read()? {
+            Event::Key(key_event) if key_event.kind == KeyEventKind::Press => {
+                self.handle_key_event(key_event)
+            }
+            _ => {}
+        };
+        Ok(())
+    }
+
+    fn handle_key_event(&mut self, key_event: KeyEvent) {
+        match key_event.code {
+            KeyCode::Char('q') => self.exit(),
+            KeyCode::Left => self.count(-1),
+            KeyCode::Right => self.count(1),
+            _ => {}
+        }
+    }
+
+    fn exit(&mut self) {
+        self.exit = true;
+    }
+
+    fn count(&mut self, value: i64) {
+        self.counter = self.counter.saturating_add_signed(value);
+        // saturating_add_signed wont let the counter overflow when negative :>
     }
 }
 
@@ -50,7 +75,7 @@ impl Widget for &App { // UHHHHHHHHHH
             " Increment ".bold(),
             "<Right>".bold().bold(),
             " Quit ".bold(),
-            "Q".bold().bold(),
+            "Q ".bold().bold(),
         ]);
         let block = Block::bordered()
         .title(title.centered())
