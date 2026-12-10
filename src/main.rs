@@ -329,11 +329,13 @@ impl Game {
                     self.cursor_visible = !self.cursor_visible;
                     self.cursor_timer = Instant::now();
                 }
-                let h: usize = self.h; 
+                let h: usize = self.h; let mut se: bool = false;
                 self.outputs.retain_mut(|o| { 
-                    o.y += o.speed * tfactor; 
+                    o.y += o.speed * tfactor;
+                    if o.content == "Exiting Application." && o.y > self.h as f64 { se = true; }
                     o.y < (h as f64) 
                 });
+                if se { self.exit = true; }
 
                 for idx in 0..self.outputs.len() {
                     let list: Vec<char> = self.outputs[idx].content.chars().collect();
