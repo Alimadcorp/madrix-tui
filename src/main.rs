@@ -28,7 +28,15 @@ struct TrailCell {
 struct Output {
     content: String,
     y: f64,
-    color: Color,
+    speed: f64,
+}
+
+struct Drop {
+    x: usize,
+    y: f64,
+    ch: char,
+    speed: f64,
+    kind: u8,
 }
 
 // propagating characters
@@ -38,6 +46,10 @@ struct PropChar {
     x: usize,
     y: f64,
     ch: char
+}
+
+struct Explosion {
+    x: usize
 }
 
 // storing the game state
@@ -68,6 +80,7 @@ struct Game {
     layer: i8,
     sdev: f64, // speed deviation
     range: Vec<char>, // range of characters currently selected,
+    playrange: Vec<char>,
 
     // the user can type commands
     // when not in play mode, hence store that command
@@ -84,6 +97,11 @@ struct Game {
     tick: u128,
     /// 0: all, 1: dont draw falling characters, 2: dont draw command outputs, 3: dont draw either
     visible: u8,
+    score: u64,
+    playing: bool,
+    explosions: Vec<Explosion>,
+    drops: Vec<Drop>,
+    shields: Vec<f64>,
 }
 
 impl Game {
@@ -105,6 +123,7 @@ impl Game {
             max_speed: 1.3,
             sdev: 0.5,
             range: ALL_CHARS.chars().collect(), // &str to character vector
+            playrange: PLAY_CHARS.chars().collect(), // &str to character vector
             command: Vec::new(),
             // we will sort prev_commands by adding the freshmost ones at the start
             prev_commands: Vec::new(),
@@ -117,7 +136,12 @@ impl Game {
             layer: 1, // 1: matrix, 2: play mode, 0: intro
             outputs: Vec::new(),
             tick: 0,
-            visible: 0
+            visible: 0,
+            score: 0,
+            playing: false,
+            explosions: Vec::new(),
+            drops: Vec::new(),
+            shields: Vec::new()
         };
         game.resize(w, h);
         game
@@ -136,7 +160,7 @@ impl Game {
             ^ y.wrapping_mul(0x85EB_CA6B)
             ^ b.wrapping_mul(0xC2B2_AE35);
         h ^= h >> 16;
-        pool[(h + (x + y)) % pool.len()]
+        pool[(h) % pool.len()]
     }
 
     // helper to update trail characters
@@ -149,6 +173,17 @@ impl Game {
                 color,
             };
         }
+    }
+
+    fn parse_rgb(param: &str) -> Option<(u8, u8, u8)> {
+        let nums: Vec<&str> = param.split(',').collect();
+        if nums.len() != 3 { 
+            return None; 
+        }
+        let r = nums[0].trim().parse::<u8>().ok()?;
+        let g = nums[1].trim().parse::<u8>().ok()?;
+        let b = nums[2].trim().parse::<u8>().ok()?;
+        Some((r, g, b))
     }
 
     // tuple to color
@@ -289,7 +324,7 @@ impl Game {
                 }
                 let h: usize = self.h; 
                 self.outputs.retain_mut(|o| { 
-                    o.y += self.speed * tfactor; 
+                    o.y += o.speed * tfactor; 
                     o.y < (h as f64) 
                 });
 
@@ -435,11 +470,75 @@ impl Game {
     }
 
     fn handle_command(&mut self, cmd: String) {
-        if cmd == "play" {
-            self.layer = 2;
-        }
+        // command parsing
+        let trimmed = cmd.trim();
+        if trimmed.is_empty() { return; }
+        let mut parts = trimmed.splitn(2, ' ');
+        let command = parts.next().unwrap_or("").to_lowercase();
+        let param = parts.next().unwrap_or("").trim();
+
+        let output = match command.as_str() {
+            "exit" => "Exiting Application.".to_string(),
+            "play" => {
+                self.score = 0;
+                self.playing = true;
+                self.explosions.clear();
+                self.drops.clear();
+                self.shields.fill(255.0);
+                "Type the falling characters.".to_string()
+            }
+            "score" => format!("Last score: {}", self.score),
+            "speed" => match param.parse::<f64>() {
+                Ok(spd) => {
+                    self.speed = spd;
+                    format!("Speed set to {}", spd)
+                }
+                Err(_) => "Specify a decimal number bro".to_string()
+            }
+            "setarr" => {
+                if !param.is_empty() {
+                    self.range = param.chars().collect();
+                    "Character array changed.".to_string()
+                } else {
+                    "No parameter provided".to_string()
+                }
+            }
+            "reset" => {
+                self.range = ALL_CHARS.chars().collect();
+                self.playrange = PLAY_CHARS.chars().collect();
+                "Character array reset".to_string()
+            }
+            "splice" => {
+                self.raindrops.fill(-50.0);
+                self.raindrops2.fill(-50.0);
+                "Spliced screen".to_string()
+            }
+            "color" => match Self::parse_rgb(param) {
+                Some(col) => {
+                    self.fg_color = col;
+                    "Color changed".to_string()
+                }
+                None => "Invalid color format. Use 'color R, G, B'.".to_string()
+            }
+            "bg" => match Self::parse_rgb(param) {
+                Some(col) => {
+                    self.bg_color = col;
+                    "Background color changed".to_string()
+                }
+                None => "Invalid color format. Use 'color R, G, B'.".to_string()
+            }
+            "fade" => match param.parse::<u8>() {
+                Ok(o) => {
+                    self.fade_rate = (o as f32 / 255.0).max(0.01);
+                    format!("Fade rate changed.")
+                }
+                Err(_) => "Invalid fade (enter value 0-255)".to_string()
+            }
+            _ => format!("Unknown command: {}", command)
+        };
+        let speed = if output == "Type the falling characters." { 0.1 } else { 0.5 };
         self.outputs.push(
-            Output { content: cmd, y: 0.0, color: self.t2c(self.fg_color) }
+            Output { content: output, y: 0.0, speed }
         );
     }
 
