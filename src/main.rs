@@ -105,7 +105,7 @@ impl Game {
     }
 
     fn handle_event(&mut self, event: Event) -> io::Result<()> {
-        Ok(())
+        // take events
     }
 
     // update width and height on resize
