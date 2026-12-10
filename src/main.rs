@@ -55,7 +55,9 @@ impl Game {
             speeds: Vec::new(),
             speeds2: Vec::new(),
             trails: Vec::new(),
-            fps: 60
+            fps: 60,
+            bg_color: (0, 0, 0),
+            fg_color: (0, 255, 0)
         };
         game.resize(w, h);
         game
@@ -130,7 +132,7 @@ impl Game {
             TrailCell {
                 ch: ' ',
                 brightness: 0.0,
-                color: Color::Rgb(0, 255, 0),
+                color: Color::Rgb(self.fg_color.0, self.fg_color.1, self.fg_color.2),
             };
             self.w * self.h
         ];
@@ -140,8 +142,8 @@ impl Game {
 // implementation of the widget renderer
 impl Widget for &Game {
     fn render(self, area: Rect, buf: &mut Buffer) {
-        let bg = Color::Rgb(0, 0, 0);
-        let fg = Color::Rgb(0, 255, 0);
+        let bg = Color::Rgb(self.bg_color.0, self.bg_color.1, self.bg_color.2);
+        let fg = Color::Rgb(self.fg_color.0, self.fg_color.1, self.fg_color.2);
         for y in 0..area.height as usize {
             for x in 0..area.width as usize {
                 let cell = &mut buf[(x as u16, y as u16)];
@@ -152,9 +154,9 @@ impl Widget for &Game {
                     if t.brightness > 0.05 && t.ch != ' ' {
                         let dimmed = match t.color {
                             Color::Rgb(r, g, b) => Color::Rgb(
-                                self.bg_color.0 as f32 + (r as f32 - self.bg_color.0 as f32) * t.brightness as u8,
-                                self.bg_color.1 as f32 + (r as f32 - self.bg_color.1 as f32) * t.brightness as u8,
-                                self.bg_color.2 as f32 + (r as f32 - self.bg_color.2 as f32) * t.brightness as u8,
+                                (self.bg_color.0 as f32 + (r as f32 - self.bg_color.0 as f32) * t.brightness) as u8,
+                                (self.bg_color.1 as f32 + (r as f32 - self.bg_color.1 as f32) * t.brightness) as u8,
+                                (self.bg_color.2 as f32 + (r as f32 - self.bg_color.2 as f32) * t.brightness) as u8,
                             ),
                             other => other,
                         };
