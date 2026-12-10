@@ -230,14 +230,15 @@ impl Game {
         // ok this borrowing is wild stuff
         let mut char_prog = std::mem::take(&mut self.char_prog);
         char_prog.retain_mut(|fc| {
-            let row = fc.y as usize;
-            if row < self.h {
-                let brightness = (1.5 - (row as f32) / (self.h as f32)).min(0.95);
-                self.trail_set(fc.x, row, fc.ch, fg, brightness);
-                for j in (fc.x + 1)..self.w {
-                    let idx = row * self.w + j;
-                    if self.trails[idx].brightness < 0.5 {
-                        self.trail_set(j, row, fc.ch, fg, 0.5);
+            for row in 0..self.h {
+                if row < ((fc.y as usize).min(self.h)) {
+                    let brightness = (1.5 - (row as f32) / (self.h as f32)).min(0.95);
+                    self.trail_set(fc.x, row, fc.ch, fg, brightness);
+                    for j in (fc.x + 1)..self.w {
+                        let idx = row * self.w + j;
+                        if self.trails[idx].brightness < 0.5 {
+                            self.trail_set(j, row, fc.ch, fg, 0.5);
+                        }
                     }
                 }
             }
