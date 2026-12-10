@@ -61,7 +61,8 @@ struct Game {
     // when not in play mode, hence store that command
     // and as they type, the characters clone downwards, this is stored too
     command: Vec<char>,
-    prev_command: Option<String>,
+    prev_commands: Vec<Vec<char>>, // array of character strings
+    rollback: usize, // how far back have we scrolled in prev commands
     char_prog: Vec<usize>,
     // cursor stuff
     cursor_pos: usize,
@@ -90,7 +91,10 @@ impl Game {
             sdev: 0.5,
             range: ALL_CHARS.chars().collect(), // &str to character vector
             command: Vec::new(),
-            prev_command: None,
+            // we will sort prev_commands by adding the freshmost ones at the start
+            prev_commands: Vec::new(),
+            rollback: 0, // 0: fresh command
+            // greater than 0 (i) => prev_commands[i - 1]
             char_prog: Vec::new(),
             cursor_pos: 0,
             cursor_visible: true,
@@ -234,7 +238,82 @@ impl Game {
     }
 
     fn key_pressed(&mut self, key: KeyEvent) {
-        
+        match key.code {
+            KeyCode::Backspace => {
+                if !self.command.is_empty() && self.cursor_pos > 0 {
+                    self.cursor_pos -= 1; // decrement index
+                }
+            }
+            KeyCode::Delete => {
+                // delete keys to the right
+                if self.cursor_pos < self.command.len() {
+                    self.command.remove(self.cursor_pos);
+                    self.char_prog.remove(self.cursor_pos);
+                }
+            }
+            KeyCode::Left => {
+                if self.cursor_pos > 0 {
+                    self.cursor_pos -= 1;
+                }
+            }
+            KeyCode::Right => {
+                if self.cursor_pos < self.command.len() {
+                    self.cursor_pos += 1;
+                }
+            }
+            KeyCode::Up => {
+                // lets say theres 3 commands in the vector
+                // when rollback is 0:
+                // roll back is less than 3, rollback++, load prev_commands[1 - 1]
+                // when rollback is 2:
+                // roll back is less than 3, rollback++, load prev_commands[3 - 1]
+                // when rollback is 3: it is not less than 3 
+                if self.rollback < self.prev_commands.len() {
+                    self.rollback += 1;
+                    self.command = self.prev_commands[self.rollback - 1].clone();
+                    self.cursor_pos = self.command.len() - 1;
+                    self.char_prog = vec![0; self.command.len()];
+                }
+            }
+            KeyCode::Down => {
+                if self.rollback > 1 {
+                    // load future command relative to current rollback posision
+                    self.rollback -= 1;
+                    self.command = self.prev_commands[self.rollback - 1].clone();
+                    self.cursor_pos = self.command.len() - 1;
+                    self.char_prog = vec![0; self.command.len()];
+                } else if self.rollback == 1 {
+                    // clear out everything P:
+                    self.rollback = 0;
+                    self.command.clear();
+                    self.cursor_pos = 0;
+                    self.char_prog.clear();
+                }
+            }
+            KeyCode::Enter => {
+                if !self.command.is_empty() {
+                    self.prev_commands.insert(0, self.command.clone());
+                    let cmd: String = self.command.iter().collect(); // collect as string
+                    // clear out command
+                    self.command.clear();
+                    self.char_prog.clear();
+                    self.cursor_pos = 0;
+                    self.rollback = 0;
+
+                    self.handle_command(cmd);
+                }
+            }
+            KeyCode::Char(c) => {
+                self.command.insert(self.cursor_pos, c);
+                self.char_prog.insert(self.cursor_pos, 0);
+                self.cursor_pos += 1;
+            }
+            _ => {}
+        }
+    }
+
+    fn handle_command(&mut self, cmd: String) {
+        // TODO
     }
 
     // update width and height on resize
