@@ -77,7 +77,8 @@ struct Game {
     cursor_pos: usize,
     cursor_visible: bool,
     cursor_timer: Instant,
-    outputs: Vec<Outputs> // command outputs propagating downwards
+    outputs: Vec<Outputs>, // command outputs propagating downwards
+    tick: u128
 }
 
 impl Game {
@@ -108,18 +109,27 @@ impl Game {
             cursor_pos: 0,
             cursor_visible: true,
             cursor_timer: Instant::now(),
-            outputs: Vec::new()
+            outputs: Vec::new(),
+            tick: 0
         };
         game.resize(w, h);
         game
     }
 
     // helper funtions
-    fn crandom(pool: &[char]) -> char {
+    fn crandom(pool: &[char], x: usize, y: usize, o: u128) -> char {
         if pool.is_empty() {
             return ' ';
         }
-        pool[fastrand::usize(..pool.len())]
+        // random seeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeed because
+        // we dont want teh function to return random values when called on the same address
+        // but we rotate the seed too, by changing the global tick
+        let o = (o as usize) ^ ((o >> 64) as usize); // convert o to useize ba bitshift
+        let mut h = x.wrapping_mul(0x9E37_79B9)
+            ^ y.wrapping_mul(0x85EB_CA6B)
+            ^ o.wrapping_mul(0xC2B2_AE35);
+        h ^= h >> 16;
+        pool[h % pool.len()]
     }
 
     // helper to update trail characters
@@ -159,6 +169,7 @@ impl Game {
             // deltaTime is duration since last frame
             let delta = now.duration_since(last_frame).as_secs_f64();
             last_frame = now; // till next frame
+            self.tick = self.tick.wrapping_add(1);
 
             // call update
             // delta * self.fps is the time factor
@@ -217,11 +228,11 @@ impl Game {
 
             // drawing the raindrops
             if self.raindrops[i] >= 0.0 {
-                let ch1 = Self::crandom(&self.range);
+                let ch1 = Self::crandom(&self.range, i, self.raindrops[i] as usize, self.tick / 1024);
                 self.trail_set(i, self.raindrops[i] as usize, ch1, fg, 1.0);
             }
             if self.raindrops2[i] >= 0.0 {
-                let ch1 = Self::crandom(&self.range);
+                let ch1 = Self::crandom(&self.range, i, self.raindrops2[i] as usize, self.tick / 1024);
                 self.trail_set(i, self.raindrops2[i] as usize, ch1, fg, 1.0);
             }
         }
@@ -234,10 +245,10 @@ impl Game {
             fc.y += 0.5 * tfactor;
             for row in 0..max_row { // for each y
                 self.trail_set(x, row, ch, fg, 1.0 - 0.5 * (row as f32) / (self.h as f32));
-                for j in (x + 1)..self.w { // for each x
-                    if self.trails[row * self.w + j].brightness < 0.5 {
-                        self.trail_set(j, row, ch, fg, 0.5);
-                    }
+            }
+            for j in (x + 1)..self.w { // for each x
+                if self.trails[(fc.y as usize) * self.w + j].brightness < 0.5 {
+                    self.trail_set(j, fc.y as usize, ch, fg, 0.5);
                 }
             }
         }
@@ -287,12 +298,14 @@ impl Game {
                 if !self.command.is_empty() && self.cursor_pos > 0 {
                     self.cursor_pos -= 1; // decrement index
                     self.command.remove(self.cursor_pos); // remove at index
+                    self.char_prog.remove(self.cursor_pos);
                 }
             }
             KeyCode::Delete => {
                 // delete keys to the right
                 if self.cursor_pos < self.command.len() {
                     self.command.remove(self.cursor_pos);
+                    self.char_prog.remove(self.cursor_pos);
                 }
             }
             KeyCode::Left => {
@@ -316,6 +329,7 @@ impl Game {
                     self.rollback += 1;
                     self.command = self.prev_commands[self.rollback - 1].clone();
                     self.cursor_pos = self.command.len();
+                    self.char_prog.remove(self.cursor_pos);
                 }
             }
             KeyCode::Down => {
@@ -324,10 +338,12 @@ impl Game {
                     self.rollback -= 1;
                     self.command = self.prev_commands[self.rollback - 1].clone();
                     self.cursor_pos = self.command.len();
+                    self.char_prog.remove(self.cursor_pos);
                 } else if self.rollback == 1 {
                     // clear out everything P:
                     self.rollback = 0;
                     self.command.clear();
+                    self.char_prog.clear();
                     self.cursor_pos = 0;
                 }
             }
@@ -337,6 +353,7 @@ impl Game {
                     let cmd: String = self.command.iter().collect(); // collect as string
                     // clear out command
                     self.command.clear();
+                    self.char_prog.clear();
                     self.cursor_pos = 0;
                     self.rollback = 0;
 
