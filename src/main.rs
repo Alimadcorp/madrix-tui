@@ -265,10 +265,23 @@ impl Game {
             self.cursor_visible = !self.cursor_visible;
             self.cursor_timer = Instant::now();
         }
+        let h: usize = self.h; 
+        self.outputs.retain_mut(|o| { 
+            o.y += self.speed * tfactor; 
+            o.y < (h as f64) 
+        });
 
-        for o in &mut self.outputs {
-            o.y += self.speed * tfactor;
-            // TODO: leave a mark of all the characters right below onto the trails
+        for idx in 0..self.outputs.len() {
+            let list: Vec<char> = self.outputs[idx].content.chars().collect();
+            // centering
+            let y = self.outputs[idx].y as usize;
+            if y > self.h { continue; }
+            let mx = self.w / 2;
+            let w = list.len() / 2;
+            for (i, &c) in list.iter().enumerate() {
+                let x = mx + i - w;
+                self.trail_set(x, y, c, fg, 1.0);
+            }
         }
     }
 
@@ -471,10 +484,10 @@ impl Widget for &Game {
             let mx = (self.w / 2) as u16;
             let w = (list.len() / 2) as u16;
             for (i, &c) in list.iter().enumerate() {
-                let x = mx + w - (i as u16);
+                let x = mx + (i as u16) - w;
                 buf[(x, y)].set_char(c).set_fg(fg).set_bg(bg).set_style(BOLD);
             }
-        }
+       }
     }
 }
 
