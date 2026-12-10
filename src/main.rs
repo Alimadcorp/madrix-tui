@@ -228,24 +228,19 @@ impl Game {
 
         // propagate the characters of the typed command
         // ok this borrowing is wild stuff
-        let mut char_prog = std::mem::take(&mut self.char_prog);
-        char_prog.retain_mut(|fc| {
-            for row in 0..self.h {
-                if row < ((fc.y as usize).min(self.h)) {
-                    let brightness = (1.5 - (row as f32) / (self.h as f32)).min(0.95);
-                    self.trail_set(fc.x, row, fc.ch, fg, brightness);
-                    for j in (fc.x + 1)..self.w {
-                        let idx = row * self.w + j;
-                        if self.trails[idx].brightness < 0.5 {
-                            self.trail_set(j, row, fc.ch, fg, 0.5);
-                        }
+        for k in 0..self.char_prog.len() { // foreach propagator
+            let fc = &mut self.char_prog[k];
+            let (x, ch, max_row) = (fc.x, fc.ch, (fc.y as usize).min(self.h));
+            fc.y += 0.5 * tfactor;
+            for row in 0..max_row { // for each y
+                self.trail_set(x, row, ch, fg, 1.0 - 0.5 * (row as f32) / (self.h as f32));
+                for j in (x + 1)..self.w { // for each x
+                    if self.trails[row * self.w + j].brightness < 0.5 {
+                        self.trail_set(j, row, ch, fg, 0.5);
                     }
                 }
             }
-            fc.y += 0.5 * tfactor;
-            (fc.y as usize) < self.h
-        });
-        self.char_prog = char_prog;
+        }
         if self.cursor_timer.elapsed() >= Duration::from_millis(500) {
             self.cursor_visible = !self.cursor_visible;
             self.cursor_timer = Instant::now();
