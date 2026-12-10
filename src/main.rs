@@ -38,7 +38,10 @@ struct Game {
     trails: Vec<TrailCell>,
 
     // target fps
-    fps: u64
+    fps: u64,
+
+    bg_color: (u8, u8, u8),
+    fg_color: (u8, u8, u8)
 }
 
 impl Game {
@@ -149,9 +152,15 @@ impl Widget for &Game {
                     if t.brightness > 0.05 && t.ch != ' ' {
                         let dimmed = match t.color {
                             Color::Rgb(r, g, b) => Color::Rgb(
-                                self.bg_color.0 as f32 + ()
-                            )
-                        }
+                                self.bg_color.0 as f32 + (r as f32 - self.bg_color.0 as f32) * t.brightness as u8,
+                                self.bg_color.1 as f32 + (r as f32 - self.bg_color.1 as f32) * t.brightness as u8,
+                                self.bg_color.2 as f32 + (r as f32 - self.bg_color.2 as f32) * t.brightness as u8,
+                            ),
+                            other => other,
+                        };
+                        cell.set_char(t.ch).set_fg(dimmed);
+                    } else {
+                        cell.set_char(' ');
                     }
                 }
             }
