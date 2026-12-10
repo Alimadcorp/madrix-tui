@@ -75,7 +75,6 @@ struct Game {
     fg_color: (u8, u8, u8), // text color
     fade_rate: f32, // rate at which characters fade
     speed: f64, // speed of falling characters in matrix mode
-    max_speed: f64,
     /// 1: matrix, 2: play mode, 0: intro
     layer: i8,
     sdev: f64, // speed deviation
@@ -120,7 +119,6 @@ impl Game {
             fg_color: (0, 255, 0),
             fade_rate: 20.0 / 255.0,
             speed: 0.5,
-            max_speed: 1.3,
             sdev: 0.5,
             range: ALL_CHARS.chars().collect(), // &str to character vector
             playrange: PLAY_CHARS.chars().collect(), // &str to character vector
@@ -155,7 +153,7 @@ impl Game {
         // random seeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeed because
         // we dont want teh function to return random values when called on the same address
         // but we rotate the seed too, by changing the global tick
-        let b = ((o / 128) as usize) ^ (((o / 128) >> 64) as usize); // convert o to useize ba bitshift
+        let b = (((o + (x as u128)) / 128) as usize) ^ (((o / 128) >> 64) as usize); // convert o to useize ba bitshift
         let mut h = x.wrapping_mul(0x9E37_79B9)
             ^ y.wrapping_mul(0x85EB_CA6B)
             ^ b.wrapping_mul(0xC2B2_AE35);
@@ -481,6 +479,7 @@ impl Game {
             "exit" => "Exiting Application.".to_string(),
             "play" => {
                 self.score = 0;
+                self.layer = 2;
                 self.playing = true;
                 self.explosions.clear();
                 self.drops.clear();
@@ -508,10 +507,10 @@ impl Game {
                 self.playrange = PLAY_CHARS.chars().collect();
                 "Character array reset".to_string()
             }
-            "splice" => {
+            "clear" => {
                 self.raindrops.fill(-50.0);
                 self.raindrops2.fill(-50.0);
-                "Spliced screen".to_string()
+                "".to_string()
             }
             "color" => match Self::parse_rgb(param) {
                 Some(col) => {
@@ -622,7 +621,7 @@ impl Widget for &Game {
             for (i, &c) in list.iter().enumerate() {
                 let x = (mx + (i as u16)).saturating_sub(w);
                 if x < area.width {
-                    buf[(x, y)].set_char(c).set_fg(fg).set_bg(bg).set_style(BOLD);
+                    buf[(x, y)].set_char(c).set_fg(Color::White).set_bg(bg).set_style(BOLD);
                 }
             }
         }
