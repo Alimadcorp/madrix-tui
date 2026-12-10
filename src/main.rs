@@ -97,7 +97,7 @@ impl Game {
 
     // draw only forwards to the widget renderer
     // the p5js draw() takes place in update() here
-    fn draw(&mut self, frame: &mut Frame) {
+    fn draw(&self, frame: &mut Frame) {
         // call the render widget function
         frame.render_widget(self, frame.area());
     }
