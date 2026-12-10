@@ -64,6 +64,8 @@ struct Game {
     fade_rate: f32, // rate at which characters fade
     speed: f64, // speed of falling characters in matrix mode
     max_speed: f64,
+    /// 1: matrix, 2: play mode, 0: intro
+    layer: i8,
     sdev: f64, // speed deviation
     range: Vec<char>, // range of characters currently selected,
 
@@ -79,7 +81,9 @@ struct Game {
     cursor_visible: bool,
     cursor_timer: Instant,
     outputs: Vec<Output>, // command outputs propagating downwards
-    tick: u128
+    tick: u128,
+    /// 0: all, 1: dont draw falling characters, 2: dont draw command outputs, 3: dont draw either
+    visible: u8,
 }
 
 impl Game {
@@ -110,8 +114,10 @@ impl Game {
             cursor_pos: 0,
             cursor_visible: true,
             cursor_timer: Instant::now(),
+            layer: 1, // 1: matrix, 2: play mode, 0: intro
             outputs: Vec::new(),
-            tick: 0
+            tick: 0,
+            visible: 0
         };
         game.resize(w, h);
         game
@@ -215,72 +221,94 @@ impl Game {
 
         let fg = self.t2c(self.fg_color);
         // update all raindrops
-        // impl of drawFallingCharacters form p5js
-        for i in 0..self.w {
-            // add velocity to position
-            self.raindrops[i] += self.speeds[i] * self.speed * tfactor;
-            self.raindrops2[i] += self.speeds2[i] * self.speed * tfactor;
 
-            if i > self.command.len() {
-                if self.raindrops[i] > (self.h + 2) as f64 {
-                    // move back to start if its reached the bottom edge
-                    self.raindrops[i] = 0.0;
-                }
-                if self.raindrops2[i] > (self.h + 2) as f64 {
-                    // move back to start if its reached the bottom edge aaaaaaaaaaaa
-                    self.raindrops2[i] = 0.0;
-                }
-            }
+        if self.layer == 1 || (self.visible == 0 || self.visible == 2) {
+            let mut found: bool = false;
+            // impl of drawFallingCharacters form p5js
+            for i in 0..self.w {
+                // add velocity to position
+                self.raindrops[i] += self.speeds[i] * self.speed * tfactor;
+                self.raindrops2[i] += self.speeds2[i] * self.speed * tfactor;
 
-            // drawing the raindrops
-            if self.raindrops[i] >= 0.0 {
-                let ch1 = Self::crandom(&self.range, i, self.raindrops[i] as usize, self.tick / 1024);
-                self.trail_set(i, self.raindrops[i] as usize, ch1, fg, 1.0);
+                if i > self.command.len() {
+                    if self.raindrops[i] > (self.h + 2) as f64 {
+                        if self.layer == 1 {
+                            // move back to start if its reached the bottom edge
+                            self.raindrops[i] = 0.0;
+                        }
+                        found = true;
+                    }
+                    if self.raindrops2[i] > (self.h + 2) as f64 {
+                        if self.layer == 1 {
+                            // move back to start if its reached the bottom edge aaaaaaaaaaaa
+                            self.raindrops2[i] = 0.0;
+                        }
+                        found = true;
+                    }
+                }
+
+                // drawing the raindrops
+                if self.raindrops[i] >= 0.0 {
+                    found = true;
+                    let ch1 = Self::crandom(&self.range, i, self.raindrops[i] as usize, self.tick / 1024);
+                    self.trail_set(i, self.raindrops[i] as usize, ch1, fg, 1.0);
+                }
+                if self.raindrops2[i] >= 0.0 {
+                    found = true;
+                    let ch1 = Self::crandom(&self.range, i, self.raindrops2[i] as usize, self.tick / 1024);
+                    self.trail_set(i, self.raindrops2[i] as usize, ch1, fg, 1.0);
+                }
             }
-            if self.raindrops2[i] >= 0.0 {
-                let ch1 = Self::crandom(&self.range, i, self.raindrops2[i] as usize, self.tick / 1024);
-                self.trail_set(i, self.raindrops2[i] as usize, ch1, fg, 1.0);
-            }
+            if !found { 
+                if self.visible == 0 { self.visible = 1; } 
+                else { self.visible = 3; }
+            } // when all of the raindrops are out, stop rendering them
         }
 
-        // propagate the characters of the typed command
-        // ok this borrowing is wild stuff
-        for k in 0..self.char_prog.len() { // foreach propagator
-            let fc = &mut self.char_prog[k];
-            let (x, ch, max_row) = (fc.x, fc.ch, (fc.y as usize).min(self.h));
-            fc.y += 0.5 * tfactor;
-            let ypos: usize = fc.y as usize;
-            for row in 0..max_row { // for each y
-                self.trail_set(x, row, ch, fg, 1.0 - 0.5 * (row as f32) / (self.h as f32));
-            }
-            if ypos < self.h {
-                for j in (x + 1)..self.w { // for each x
-                    if self.trails[(ypos) * self.w + j].brightness < 0.5 {
-                        self.trail_set(j, ypos, ch, fg, 0.5);
+        if self.layer == 1 || self.visible < 2 {
+            // propagate the characters of the typed command
+            // ok this borrowing is wild stuff
+            for k in 0..self.char_prog.len() { // foreach propagator
+                let fc = &mut self.char_prog[k];
+                let (x, ch, max_row) = (fc.x, fc.ch, (fc.y as usize).min(self.h));
+                fc.y += 0.5 * tfactor;
+                let ypos: usize = fc.y as usize;
+                for row in 0..max_row { // for each y
+                    self.trail_set(x, row, ch, fg, 1.0 - 0.5 * (row as f32) / (self.h as f32));
+                }
+                if ypos < self.h {
+                    for j in (x + 1)..self.w { // for each x
+                        if self.trails[(ypos) * self.w + j].brightness < 0.5 {
+                            self.trail_set(j, ypos, ch, fg, 0.5);
+                        }
                     }
                 }
             }
-        }
-        if self.cursor_timer.elapsed() >= Duration::from_millis(500) {
-            self.cursor_visible = !self.cursor_visible;
-            self.cursor_timer = Instant::now();
-        }
-        let h: usize = self.h; 
-        self.outputs.retain_mut(|o| { 
-            o.y += self.speed * tfactor; 
-            o.y < (h as f64) 
-        });
+            if self.cursor_timer.elapsed() >= Duration::from_millis(500) {
+                self.cursor_visible = !self.cursor_visible;
+                self.cursor_timer = Instant::now();
+            }
+            let h: usize = self.h; 
+            self.outputs.retain_mut(|o| { 
+                o.y += self.speed * tfactor; 
+                o.y < (h as f64) 
+            });
 
-        for idx in 0..self.outputs.len() {
-            let list: Vec<char> = self.outputs[idx].content.chars().collect();
-            // centering
-            let y = self.outputs[idx].y as usize;
-            if y > self.h { continue; }
-            let mx = self.w / 2;
-            let w = list.len() / 2;
-            for (i, &c) in list.iter().enumerate() {
-                let x = mx + i - w;
-                self.trail_set(x, y, c, fg, 1.0);
+            for idx in 0..self.outputs.len() {
+                let list: Vec<char> = self.outputs[idx].content.chars().collect();
+                // centering
+                let y = self.outputs[idx].y as usize;
+                if y > self.h { continue; }
+                let mx = self.w / 2;
+                let w = list.len() / 2;
+                for (i, &c) in list.iter().enumerate() {
+                    let x = mx + i - w;
+                    self.trail_set(x, y, c, fg, 1.0);
+                }
+            }
+            if self.outputs.len() == 0 {
+                if self.visible == 0 { self.visible = 2; }
+                else { self.visible = 3; } // if the outputs are out of screen, hide them
             }
         }
     }
