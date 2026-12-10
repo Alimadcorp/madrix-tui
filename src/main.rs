@@ -150,7 +150,7 @@ impl Game {
                 self.raindrops[i] = 0.0;
             }
             if self.raindrops2[i] > (self.h + 2) as f64 {
-                // move back to start if its reached the bottom edge
+                // move back to start if its reached the bottom edge aaaaaaaaaaaa
                 self.raindrops2[i] = 0.0;
             }
 
@@ -231,11 +231,15 @@ impl Widget for &Game {
                 let cell = &mut buf[(x as u16, y as u16)];
                 cell.set_bg(bg);
 
+                // ok so while the thing is inside the screen
                 if x < self.w && y < self.h {
+                    // get the trail cell at that position
                     let t = self.trails[y * self.w + x];
+                    // if brightness is 1, draw a bold white character
                     if t.brightness == 1.0 && t.ch != ' ' {
                         cell.set_char(t.ch).set_fg(Color::White).set_style(Style::new().add_modifier(Modifier::BOLD));
                     } else if t.brightness > 0.05 && t.ch != ' ' {
+                        // otherwise draw a dimmed character
                         let dimmed = match t.color {
                             Color::Rgb(r, g, b) => Color::Rgb(
                                 (self.bg_color.0 as f32 + (r as f32 - self.bg_color.0 as f32) * t.brightness) as u8,
@@ -246,6 +250,7 @@ impl Widget for &Game {
                         };
                         cell.set_char(t.ch).set_fg(dimmed);
                     } else {
+                        // or if trailcell is brightness zero or empty, draw nothin
                         cell.set_char(' ');
                     }
                 }
