@@ -5,9 +5,9 @@
 // github: https://github.com/Alimadcorp/madrix-tui
 
 // bring ratatui and crossterm items into scope
-use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind};
+use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use ratatui::{
-    DefaultTerminal, Frame, buffer::Buffer, layout::Rect, style::{Color, Modifier, Style}, widgets::Widget,
+    DefaultTerminal, Frame, buffer::Buffer, layout::Rect, style::{Color}, widgets::Widget,
 };
 // bring math and time utilities into scope
 use std::{io, time::{Duration, Instant}};
@@ -92,7 +92,7 @@ impl Game {
 
     // this is the main update() function
     // reinterpret of draw() from the p5js program
-    fn update(&mut self, delta: f64) {
+    fn update(&mut self, _delta: f64) {
         
     }
 
@@ -109,6 +109,12 @@ impl Game {
             Event::Key(KeyEvent { 
                 code: KeyCode::Esc,
                 kind: KeyEventKind::Press,
+                ..
+            }) => self.exit = true,
+            Event::Key(KeyEvent {
+                code: KeyCode::Char('c'),
+                kind: KeyEventKind::Press,
+                modifiers: KeyModifiers::CONTROL,
                 ..
             }) => self.exit = true,
             Event::Resize(w, h) => self.resize(w as usize, h as usize),
@@ -164,8 +170,8 @@ impl Widget for &Game {
                         let dimmed = match t.color {
                             Color::Rgb(r, g, b) => Color::Rgb(
                                 (self.bg_color.0 as f32 + (r as f32 - self.bg_color.0 as f32) * t.brightness) as u8,
-                                (self.bg_color.1 as f32 + (r as f32 - self.bg_color.1 as f32) * t.brightness) as u8,
-                                (self.bg_color.2 as f32 + (r as f32 - self.bg_color.2 as f32) * t.brightness) as u8,
+                                (self.bg_color.1 as f32 + (g as f32 - self.bg_color.1 as f32) * t.brightness) as u8,
+                                (self.bg_color.2 as f32 + (b as f32 - self.bg_color.2 as f32) * t.brightness) as u8,
                             ),
                             other => other,
                         };
