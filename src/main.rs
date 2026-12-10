@@ -243,12 +243,13 @@ impl Game {
             let fc = &mut self.char_prog[k];
             let (x, ch, max_row) = (fc.x, fc.ch, (fc.y as usize).min(self.h));
             fc.y += 0.5 * tfactor;
+            let ypos: usize = fc.y as usize;
             for row in 0..max_row { // for each y
                 self.trail_set(x, row, ch, fg, 1.0 - 0.5 * (row as f32) / (self.h as f32));
             }
             for j in (x + 1)..self.w { // for each x
-                if self.trails[(fc.y as usize) * self.w + j].brightness < 0.5 {
-                    self.trail_set(j, fc.y as usize, ch, fg, 0.5);
+                if self.trails[(ypos) * self.w + j].brightness < 0.5 {
+                    self.trail_set(j, ypos, ch, fg, 0.5);
                 }
             }
         }
