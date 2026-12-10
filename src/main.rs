@@ -106,6 +106,16 @@ impl Game {
 
     fn handle_event(&mut self, event: Event) -> io::Result<()> {
         // take events
+        match event {
+            Event::Key(KeyEvent { 
+                code: KeyCode::Esc,
+                kind: KeyEventKind::Press,
+                ..
+            }) => self.exit = true,
+            Event::Resize(w, h) => self.resize(w as usize, h as usize),
+            _ => {}
+        }
+        Ok(())
     }
 
     // update width and height on resize
