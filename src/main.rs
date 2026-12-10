@@ -24,6 +24,12 @@ struct TrailCell {
     color: Color
 }
 
+struct Outputs {
+    content: String,
+    y: f64,
+    color: Color,
+}
+
 // storing the game state
 struct Game {
     exit: bool, // instantly exits when set to true
@@ -49,7 +55,19 @@ struct Game {
     speed: f64, // speed of falling characters in matrix mode
     max_speed: f64,
     sdev: f64, // speed deviation
-    range: Vec<char> // range of characters currently selected
+    range: Vec<char>, // range of characters currently selected,
+
+    // the user can type commands
+    // when not in play mode, hence store that command
+    // and as they type, the characters clone downwards, this is stored too
+    command: Vec<char>,
+    prev_command: Option<String>,
+    char_prog: Vec<usize>,
+    // cursor stuff
+    cursor_pos: usize,
+    cursor_visible: bool,
+    cursor_timer: Instant,
+    outputs: Vec<Outputs> // command outputs propagating downwards
 }
 
 impl Game {
@@ -70,7 +88,14 @@ impl Game {
             speed: 0.5,
             max_speed: 1.3,
             sdev: 0.5,
-            range: ALL_CHARS.chars().collect()
+            range: ALL_CHARS.chars().collect(), // &str to character vector
+            command: Vec::new(),
+            prev_command: None,
+            char_prog: Vec::new(),
+            cursor_pos: 0,
+            cursor_visible: true,
+            cursor_timer: Instant::now(),
+            outputs: Vec::new()
         };
         game.resize(w, h);
         game
@@ -98,11 +123,11 @@ impl Game {
 
     // main loop
     fn run(&mut self, terminal: &mut DefaultTerminal) -> io::Result<()> {
-        // this is the main run function
+        // this is the uh main run function
         // before drawing, we calculate deltaTime
         let mut last_frame = Instant::now();
 
-        // game loop
+        // then we begin zhe game loop
         while !self.exit {
             let now = Instant::now();
             // deltaTime is duration since last frame
@@ -188,17 +213,28 @@ impl Game {
                 code: KeyCode::Esc,
                 kind: KeyEventKind::Press,
                 ..
-            }) => self.exit = true,
+            }) => self.exit_pressed(),
             Event::Key(KeyEvent {
                 code: KeyCode::Char('c'),
                 kind: KeyEventKind::Press,
                 modifiers: KeyModifiers::CONTROL,
                 ..
-            }) => self.exit = true,
+            }) => self.exit_pressed(),
+            Event::Key(key) if key.kind == KeyEventKind::Press => {
+                self.key_pressed(key);
+            },
             Event::Resize(w, h) => self.resize(w as usize, h as usize),
             _ => {}
         }
         Ok(())
+    }
+
+    fn exit_pressed(&mut self) {
+        self.exit = true;
+    }
+
+    fn key_pressed(&mut self, key: KeyEvent) {
+        
     }
 
     // update width and height on resize
