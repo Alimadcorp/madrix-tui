@@ -175,6 +175,24 @@ impl Game {
         }
 
         let fg = Color::Rgb(self.fg_color.0, self.fg_color.1, self.fg_color.2);
+        // propagate the characters of the typed command
+        for i in 0..self.char_prog.len() {
+            let prog = self.char_prog[i];
+            for j in 0..prog.min(self.h) {
+                self.trail_set(j, prog, self.command[i], fg, 0.8);
+            }
+            if prog < self.h {
+                for j in i..self.w {
+                    self.trail_set(j, prog, self.command[i], fg, 0.8);
+                }
+            }
+            self.char_prog[i] = self.char_prog[i].saturating_add(1);
+        }
+        if self.cursor_timer.elapsed() >= Duration::from_millis(500) {
+            self.cursor_visible = !self.cursor_visible;
+            self.cursor_timer = Instant::now();
+        }
+
         // update all raindrops
         // impl of drawFallingCharacters form p5js
         for i in 0..self.w {
@@ -182,13 +200,15 @@ impl Game {
             self.raindrops[i] += self.speeds[i] * self.speed * tfactor;
             self.raindrops2[i] += self.speeds2[i] * self.speed * tfactor;
 
-            if self.raindrops[i] > (self.h + 2) as f64 {
-                // move back to start if its reached the bottom edge
-                self.raindrops[i] = 0.0;
-            }
-            if self.raindrops2[i] > (self.h + 2) as f64 {
-                // move back to start if its reached the bottom edge aaaaaaaaaaaa
-                self.raindrops2[i] = 0.0;
+            if i > self.command.len() {
+                if self.raindrops[i] > (self.h + 2) as f64 {
+                    // move back to start if its reached the bottom edge
+                    self.raindrops[i] = 0.0;
+                }
+                if self.raindrops2[i] > (self.h + 2) as f64 {
+                    // move back to start if its reached the bottom edge aaaaaaaaaaaa
+                    self.raindrops2[i] = 0.0;
+                }
             }
 
             // drawing the raindrops
@@ -393,7 +413,7 @@ impl Widget for &Game {
                 .set_char(ch).set_fg(fg).set_style(BOLD);
             }
             if self.cursor_visible && (self.cursor_pos as u16) < area.width {
-                buf[(self.cursor_pos as u16, 0)]
+                buf[(self.cursor_pos.max(1) as u16, 0)]
                 .set_fg(bg).set_bg(fg);
             }
         }
