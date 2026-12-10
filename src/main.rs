@@ -10,12 +10,17 @@ use ratatui::{
     DefaultTerminal, Frame, buffer::Buffer, layout::Rect, style::{Color, Modifier, Style}, widgets::Widget,
 };
 // bring math and time utilities into scope
-use std::{io, time::{Duration, Instant}};
+use std::{f64::consts::PI, io, time::{Duration, Instant}};
 
 // good morning gng :3c
 
 const ALL_CHARS: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-=!@#$%^&*()_+[];',./{}:<>?`~"; // characters in matrix mode
 const PLAY_CHARS: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789.,/"; // characters in play mode (less to make the game easier)
+const INTRO_STRINGS: [&str; 3] = [
+    "Alimad Interactive Entertainment Presents",
+    "The Madrix",
+    "Type play and press enter to begin",
+];
 
 #[derive(Clone, Copy)]
 struct TrailCell {
@@ -36,19 +41,18 @@ struct Drop {
     y: f64,
     ch: char,
     speed: f64,
-    kind: u8,
+    kind: u8, // 0 = normal, 1 = cyan shield-repair drop
 }
 
 struct Particle {
     x: f64,
     y: f64,
-    vx: f64,
-    vy: f64,
-    opacity: f64,
+    angle: f64,
 }
 
 struct Explosion {
     particles: Vec<Particle>,
+    elapsed_ms: f64,
     color: Color
 }
 
@@ -110,6 +114,19 @@ struct Game {
     explosions: Vec<Explosion>,
     drops: Vec<Drop>,
     shields: Vec<f64>,
+
+    // fields for playmode
+    spawn_timer: f64,
+    spawn_delay: f64,
+    min_delay: f64,
+    drop_vel: f64,
+    max_speed: f64,
+    g_rd: f64,
+    g_rs: f64,
+    intro_elapsed: f64,
+    intro_drops: Vec<f64>,
+    done1: bool,
+    done2: bool
 }
 
 impl Game {
@@ -140,7 +157,7 @@ impl Game {
             cursor_pos: 0,
             cursor_visible: true,
             cursor_timer: Instant::now(),
-            layer: 1, // 1: matrix, 2: play mode, 0: intro
+            layer: 0, // 1: matrix, 2: play mode, 0: intro
             outputs: Vec::new(),
             tick: 0,
             visible: 0,
@@ -148,7 +165,18 @@ impl Game {
             playing: false,
             explosions: Vec::new(),
             drops: Vec::new(),
-            shields: Vec::new()
+            shields: Vec::new(),
+            spawn_timer: 180.0,
+            spawn_delay: 60.0,
+            min_delay: 12.0,
+            drop_vel: 0.1,
+            max_speed: 1.3,
+            g_rd: 0.6,
+            g_rs: 0.001,
+            intro_elapsed: 0.0,
+            intro_drops: Vec::new(),
+            done1: false,
+            done2: false
         };
         game.resize(w, h);
         game
@@ -261,7 +289,41 @@ impl Game {
             }
         }
         let fg = self.t2c(self.fg_color);
-        if self.layer == 1 || self.visible < 3 {
+        if self.layer == 0 {
+            self.intro_elapsed += (tfactor / (self.fps as f64)) * 1000.0;
+
+            // selector to check which stafe we at
+            let stage = if self.intro_elapsed < 4000.0 {
+                Some(0)
+            } else if self.intro_elapsed < 8000.0 {
+                if !self.done1 {
+                    self.intro_drops.fill(0.0);
+                    self.done1 = true;
+                }
+                Some(1)
+            } else if self.intro_elapsed < 12000.0 {
+                if !self.done2 {
+                    self.intro_drops.fill(0.0);
+                    self.done2 = true;
+                }
+                Some(2)
+            } else { self.layer = 1; None };
+
+            // select a string, center it
+            if let Some(i) = stage {
+                let icars: Vec<char> = INTRO_STRINGS[i].chars().collect();
+                let beginx = self.w.saturating_sub(icars.len()) / 2;
+                let maxy = (self.h / 2) as f64;
+                for d in 0..self.intro_drops.len() {
+                    self.intro_drops[d] += 0.25 * tfactor;
+                    if d < icars.len() {
+                        let y = (self.intro_drops[d] + self.raindrops[d] / 10.0)
+                            .clamp(0.0, maxy) as usize;
+                        self.trail_set(beginx + d, y, icars[d], fg, 0.75);
+                    }
+                }
+            }
+        } else if self.layer == 1 || self.visible < 3 {
             if self.visible == 0 || self.visible == 2 {
                 let mut found: bool = false;
                 // update all raindrops
@@ -395,6 +457,35 @@ impl Game {
     }
 
     fn key_pressed(&mut self, key: KeyEvent) {
+        if self.layer == 0 {
+            if key.code == KeyCode::Enter {
+                self.layer = 1;
+            }
+            return;
+        }
+
+        if self.layer == 2 {
+            if let KeyCode::Char(c) = key.code {
+                let target = c.to_ascii_lowercase();
+                let mut i = self.drops.len();
+                while i > 0 {
+                    i -= 1;
+                    if self.drops[i].ch.to_ascii_lowercase() == target {
+                        let d = self.drops.remove(i);
+                        self.score += (d.speed * 50.0).max(10.0) as u64;
+                        let col = if d.kind == 1 {
+                            self.shields.fill(255.0);
+                            Color::Rgb(9, 255, 255)
+                        } else {
+                            self.t2c(self.fg_color)
+                        };
+                        self.spawn_explosion(d.x as f64, d.y, 20, col);
+                    }
+                }
+            }
+            return;
+        }
+
         match key.code {
             KeyCode::Backspace => {
                 if !self.command.is_empty() && self.cursor_pos > 0 {
@@ -495,6 +586,9 @@ impl Game {
                 self.explosions.clear();
                 self.drops.clear();
                 self.shields.fill(255.0);
+                self.spawn_timer = 180.0;
+                self.spawn_delay = 60.0;
+                self.drop_vel = 0.1;
                 "Type the falling characters.".to_string()
             }
             "score" => format!("Last score: {}", self.score),
@@ -511,6 +605,14 @@ impl Game {
                     "Character array changed.".to_string()
                 } else {
                     "No parameter provided".to_string()
+                }
+            }
+            "playchars" => {
+                if !param.is_empty() {
+                    self.playrange = param.chars().collect();
+                    format!("Character array changed to: {}", param)
+                } else {
+                    "No parameter provided for playchars.".to_string()
                 }
             }
             "reset" => {
@@ -564,6 +666,8 @@ impl Game {
         // random speeds, ranged 0.5 to 1
         self.speeds.resize_with(self.w, || self.sdev + fastrand::f64() * (1.0 - self.sdev));
         self.speeds2.resize_with(self.w, || self.sdev + fastrand::f64() * (1.0 - self.sdev));
+        self.shields.resize(self.w, 255.0);
+        self.intro_drops.resize(self.w, 0.0);
         // trail migration
         let mut _trails = vec![
             TrailCell { ch: ' ', brightness: 0.0, color: Color::Rgb(0, 0, 0) }; 
