@@ -14,6 +14,9 @@ use std::{io, time::{Duration, Instant}};
 
 // good morning gng :3c
 
+const ALL_CHARS: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-=!@#$%^&*()_+[];',./{}:<>?`~"; // characters in matrix mode
+const PLAY_CHARS: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789.,/"; // characters in play mode (less to make the game easier)
+
 #[derive(Clone, Copy)]
 struct TrailCell {
     ch: char,
@@ -23,9 +26,9 @@ struct TrailCell {
 
 // storing the game state
 struct Game {
-    exit: bool,
-    w: usize,
-    h: usize,
+    exit: bool, // instantly exits when set to true
+    w: usize, // terminal width (as the game is fullscreen)
+    h: usize, // height
 
     // two arrays for raindrops
     raindrops: Vec<f64>,
@@ -40,8 +43,12 @@ struct Game {
     // target fps
     fps: u64,
 
-    bg_color: (u8, u8, u8),
-    fg_color: (u8, u8, u8)
+    bg_color: (u8, u8, u8), // background color
+    fg_color: (u8, u8, u8), // text color
+    fade_rate: f32, // rate at which characters fade
+    speed: f64, // speed of falling characters in matrix mode
+    max_speed: f64,
+    range: Vec<char> // range of characters currently selected
 }
 
 impl Game {
@@ -57,10 +64,34 @@ impl Game {
             trails: Vec::new(),
             fps: 60,
             bg_color: (0, 0, 0),
-            fg_color: (0, 255, 0)
+            fg_color: (0, 255, 0),
+            fade_rate: 20.0 / 255.0,
+            speed: 1.0,
+            max_speed: 1.3,
+            range: ALL_CHARS.chars().collect()
         };
         game.resize(w, h);
         game
+    }
+
+    // helper funtions
+    fn crandom(pool: &[char]) -> char {
+        if pool.is_empty() {
+            return ' ';
+        }
+        pool[fastrand::usize(..pool.len())]
+    }
+
+    // helper to update trail characters
+    fn trail_set(&mut self, x: usize, y: usize, ch: char, color: Color, brightness: f32) {
+        if x < self.w && y < self.h {
+            let idx = y * self.w + x;
+            self.trails[idx] = TrailCell {
+                ch,
+                brightness,
+                color,
+            };
+        }
     }
 
     // main loop
@@ -73,11 +104,15 @@ impl Game {
         while !self.exit {
             let now = Instant::now();
             // deltaTime is duration since last frame
-            let delta = now.duration_since(last_frame).as_secs_f64() * 1000.0;
+            let delta = now.duration_since(last_frame).as_secs_f64();
             last_frame = now; // till next frame
 
             // call update
-            self.update(delta);
+            // delta * self.fps is the time factor
+            // it is the amount by which the game
+            // should slow down or speed up
+            self.update(delta * (self.fps as f64));
+
             // now call draw, with deltaTime passed
             terminal.draw(|frame| self.draw(frame))?;
 
@@ -92,8 +127,41 @@ impl Game {
 
     // this is the main update() function
     // reinterpret of draw() from the p5js program
-    fn update(&mut self, _delta: f64) {
-        
+    fn update(&mut self, tfactor: f64) {
+        // first of all, reduce brightness of all cells
+        for cell in &mut self.trails {
+            if cell.brightness > 0.0 {
+                cell.brightness = (cell.brightness - self.fade_rate * (tfactor as f32)).max(0.0);
+            }
+        }
+
+        let fg = Color::Rgb(self.fg_color.0, self.fg_color.1, self.fg_color.2);
+        // update all raindrops
+        // impl of drawFallingCharacters form p5js
+        for i in 0..self.w {
+            // add velocity to position
+            self.raindrops[i] += self.speeds[i] * self.speed * tfactor;
+            self.raindrops2[i] += self.speeds2[i] * self.speed * tfactor;
+
+            if self.raindrops[i] > (self.h + 2) as f64 {
+                // move back to start if its reached the bottom edge
+                self.raindrops[i] = 0.0;
+            }
+            if self.raindrops2[i] > (self.h + 2) as f64 {
+                // move back to start if its reached the bottom edge
+                self.raindrops2[i] = 0.0;
+            }
+
+            // drawing the raindrops
+            if self.raindrops[i] >= 0.0 {
+                let ch1 = Self::crandom(&self.range);
+                self.trail_set(i, self.raindrops[i] as usize, ch1, fg, 1.0);
+            }
+            if self.raindrops2[i] >= 0.0 {
+                let ch1 = Self::crandom(&self.range);
+                self.trail_set(i, self.raindrops2[i] as usize, ch1, fg, 1.0);
+            }
+        }
     }
 
     // draw only forwards to the widget renderer
