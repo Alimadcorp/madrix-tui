@@ -5,12 +5,12 @@
 // github: https://github.com/Alimadcorp/madrix-tui
 
 // bring ratatui and crossterm items into scope
-use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+use crossterm::{event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers}, style::style};
 use ratatui::{
-    DefaultTerminal, Frame, buffer::Buffer, layout::Rect, style::{Color}, widgets::Widget,
+    DefaultTerminal, Frame, buffer::Buffer, layout::Rect, style::{Color, Modifier, Style}, widgets::Widget,
 };
 // bring math and time utilities into scope
-use std::{io, time::{Duration, Instant}};
+use std::{io, time::{Duration, Instant}, vec};
 
 // good morning gng :3c
 
@@ -194,31 +194,27 @@ impl Game {
     // update width and height on resize
     fn resize(&mut self, w: usize, h: usize) {
         // prevent zero-size by using max(1)
+        let _w = self.w; let _h = self.h;
         self.w = w.max(1);
         self.h = h.max(1);
         // initiate the raindrop arrays
-        self.raindrops = (0..self.w)
-        .map(|_| 0.0)
-        .collect();
-        self.raindrops2 = (0..self.w)
-        .map(|_| 0.0)
-        .collect();
+        self.raindrops.resize_with(self.w, || -(fastrand::f64() * (self.h as f64 * 1.0)));
+        self.raindrops2.resize_with(self.w, || -(fastrand::f64() * (self.h as f64 * 1.0)));
         // random speeds, ranged 0.5 to 1
-        self.speeds = (0..self.w)
-        .map(|_| 0.5 + fastrand::f64() * 0.5)
-        .collect();
-        self.speeds2 = (0..self.w)
-        .map(|_| 0.5 + fastrand::f64() * 0.5)
-        .collect();
-        // initiate trails (w * h amount of trails, all empty)
-        self.trails = vec![
-            TrailCell {
-                ch: ' ',
-                brightness: 0.0,
-                color: Color::Rgb(self.fg_color.0, self.fg_color.1, self.fg_color.2),
-            };
-            self.w * self.h
-        ];
+        self.speeds.resize_with(self.w, || -0.5 + fastrand::f64() * 0.5);
+        self.speeds2.resize_with(self.w, || -0.5 + fastrand::f64() * 0.5);
+        // trail migration
+        let mut _trails = vec![
+            TrailCell { ch: ' ', brightness: 0.0, color: Color::Rgb(0, 0, 0) }; 
+            self.w * self.h];
+
+        if !self.trails.is_empty() {
+            for y in 0.._h.min(self.h) {
+                for x in 0.._w.min(self.w) {
+                    _trails[y + self.w + x] = self.trails[y * _w + x];
+                }
+            }
+        }
     }
 }
 
@@ -234,7 +230,9 @@ impl Widget for &Game {
 
                 if x < self.w && y < self.h {
                     let t = self.trails[y * self.w + x];
-                    if t.brightness > 0.05 && t.ch != ' ' {
+                    if t.brightness == 1.0 && t.ch != ' ' {
+                        cell.set_char(t.ch).set_fg(Color::White).set_style(Style::new().add_modifier(Modifier::BOLD));
+                    } else if t.brightness > 0.05 && t.ch != ' ' {
                         let dimmed = match t.color {
                             Color::Rgb(r, g, b) => Color::Rgb(
                                 (self.bg_color.0 as f32 + (r as f32 - self.bg_color.0 as f32) * t.brightness) as u8,
