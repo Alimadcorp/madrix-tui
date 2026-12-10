@@ -119,9 +119,17 @@ impl Game {
             terminal.draw(|frame| self.draw(frame))?;
 
             // wait for events
-            let budget = Duration::from_millis(1000 / self.fps.max(1));
-            if event::poll(budget)? {
-                self.handle_event(event::read()?)?;
+            let budget = Duration::from_secs_f64(1.0 / self.fps.max(1) as f64);
+            loop {
+                let elapsed = now.elapsed();
+                if elapsed >= budget {
+                    break;
+                }
+                if event::poll(budget - elapsed)? {
+                    self.handle_event(event::read()?)?;
+                } else {
+                    break;
+                }
             }
         }
         Ok(())
@@ -225,34 +233,29 @@ impl Game {
 impl Widget for &Game {
     fn render(self, area: Rect, buf: &mut Buffer) {
         let bg = Color::Rgb(self.bg_color.0, self.bg_color.1, self.bg_color.2);
-        let fg = Color::Rgb(self.fg_color.0, self.fg_color.1, self.fg_color.2);
-        for y in 0..area.height as usize {
-            for x in 0..area.width as usize {
-                let cell = &mut buf[(x as u16, y as u16)];
-                cell.set_bg(bg);
-
+        buf.set_style(area, Style::default().bg(bg));
+        for (y, row) in self.trails.chunks_exact(self.w).take(area.height as usize).enumerate() {
+            for (x, &t) in row.iter().take(area.width as usize).enumerate() {
                 // ok so while the thing is inside the screen
-                if x < self.w && y < self.h {
-                    // get the trail cell at that position
-                    let t = self.trails[y * self.w + x];
-                    // if brightness is 1, draw a bold white character
-                    if t.brightness == 1.0 && t.ch != ' ' {
-                        cell.set_char(t.ch).set_fg(Color::White).set_style(Style::new().add_modifier(Modifier::BOLD));
-                    } else if t.brightness > 0.05 && t.ch != ' ' {
-                        // otherwise draw a dimmed character
-                        let dimmed = match t.color {
-                            Color::Rgb(r, g, b) => Color::Rgb(
-                                (self.bg_color.0 as f32 + (r as f32 - self.bg_color.0 as f32) * t.brightness) as u8,
-                                (self.bg_color.1 as f32 + (g as f32 - self.bg_color.1 as f32) * t.brightness) as u8,
-                                (self.bg_color.2 as f32 + (b as f32 - self.bg_color.2 as f32) * t.brightness) as u8,
-                            ),
-                            other => other,
-                        };
-                        cell.set_char(t.ch).set_fg(dimmed);
-                    } else {
-                        // or if trailcell is brightness zero or empty, draw nothin
-                        cell.set_char(' ');
-                    }
+                let cell = &mut buf[(x as u16, y as u16)];
+                // if brightness is 1, draw a bold white character
+                if t.brightness == 1.0 && t.ch != ' ' {
+                    cell.set_char(t.ch).set_style(Style::reset().fg(Color::White).bg(bg).add_modifier(Modifier::BOLD));
+                } else if t.brightness > 0.05 && t.ch != ' ' {
+                    // otherwise draw a dimmed character
+                    let b = (t.brightness * 12.0).round() / 12.0;
+                    let dimmed = match t.color {
+                        Color::Rgb(r, g, b_col) => Color::Rgb(
+                            (self.bg_color.0 as f32 + (r as f32 - self.bg_color.0 as f32) * b) as u8,
+                            (self.bg_color.1 as f32 + (g as f32 - self.bg_color.1 as f32) * b) as u8,
+                            (self.bg_color.2 as f32 + (b_col as f32 - self.bg_color.2 as f32) * b) as u8,
+                        ),
+                        other => other,
+                    };
+                    cell.set_char(t.ch).set_style(Style::reset().fg(dimmed).bg(bg));
+                } else {
+                    // or if trailcell is brightness zero or empty, draw nothin
+                    cell.set_char(' ').set_style(Style::reset().bg(bg));
                 }
             }
         }
