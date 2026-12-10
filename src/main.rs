@@ -179,7 +179,7 @@ impl Game {
         for i in 0..self.char_prog.len() {
             let prog = self.char_prog[i];
             for j in 0..prog.min(self.h) {
-                self.trail_set(j, prog, self.command[i], fg, 0.8);
+                self.trail_set(i, j, self.command[i], fg, 0.8);
             }
             if prog < self.h {
                 for j in i..self.w {
