@@ -131,12 +131,12 @@ impl Game {
         // random seeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeed because
         // we dont want teh function to return random values when called on the same address
         // but we rotate the seed too, by changing the global tick
-        let o = (o as usize) ^ ((o >> 64) as usize); // convert o to useize ba bitshift
+        let b = ((o / 128) as usize) ^ (((o / 128) >> 64) as usize); // convert o to useize ba bitshift
         let mut h = x.wrapping_mul(0x9E37_79B9)
             ^ y.wrapping_mul(0x85EB_CA6B)
-            ^ o.wrapping_mul(0xC2B2_AE35);
+            ^ b.wrapping_mul(0xC2B2_AE35);
         h ^= h >> 16;
-        pool[h % pool.len()]
+        pool[(h + (x + y)) % pool.len()]
     }
 
     // helper to update trail characters
@@ -249,12 +249,12 @@ impl Game {
                     // drawing the raindrops
                     if self.raindrops[i] >= 0.0 {
                         found = true;
-                        let ch1 = Self::crandom(&self.range, i, self.raindrops[i] as usize, self.tick / 1024);
+                        let ch1 = Self::crandom(&self.range, i, self.raindrops[i] as usize, self.tick);
                         self.trail_set(i, self.raindrops[i] as usize, ch1, fg, 1.0);
                     }
                     if self.raindrops2[i] >= 0.0 {
                         found = true;
-                        let ch1 = Self::crandom(&self.range, i, self.raindrops2[i] as usize, self.tick / 1024);
+                        let ch1 = Self::crandom(&self.range, i, self.raindrops2[i] as usize, self.tick);
                         self.trail_set(i, self.raindrops2[i] as usize, ch1, fg, 1.0);
                     }
                 }
