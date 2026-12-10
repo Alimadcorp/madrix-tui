@@ -242,6 +242,8 @@ impl Game {
             KeyCode::Backspace => {
                 if !self.command.is_empty() && self.cursor_pos > 0 {
                     self.cursor_pos -= 1; // decrement index
+                    self.command.remove(self.cursor_pos); // remove at index
+                    self.char_prog.remove(self.cursor_pos); // remove propagating characters
                 }
             }
             KeyCode::Delete => {
@@ -304,9 +306,14 @@ impl Game {
                 }
             }
             KeyCode::Char(c) => {
-                self.command.insert(self.cursor_pos, c);
-                self.char_prog.insert(self.cursor_pos, 0);
-                self.cursor_pos += 1;
+                if self.cursor_pos < self.command.len() {
+                    self.command[self.cursor_pos] = c;
+                    self.cursor_pos += 1;
+                } else {
+                    self.command.insert(self.cursor_pos, c);
+                    self.char_prog.insert(self.cursor_pos, 0);
+                    self.cursor_pos += 1;
+                }
             }
             _ => {}
         }
@@ -348,7 +355,11 @@ impl Game {
 impl Widget for &Game {
     fn render(self, area: Rect, buf: &mut Buffer) {
         let bg = Color::Rgb(self.bg_color.0, self.bg_color.1, self.bg_color.2);
+        let fg = Color::Rgb(self.fg_color.0, self.fg_color.1, self.fg_color.2);
+        const BOLD: Style = Style::new().add_modifier(Modifier::BOLD);
         buf.set_style(area, Style::default().bg(bg));
+
+        // draw the matrixx
         for (y, row) in self.trails.chunks_exact(self.w).take(area.height as usize).enumerate() {
             for (x, &t) in row.iter().take(area.width as usize).enumerate() {
                 // ok so while the thing is inside the screen
@@ -372,6 +383,18 @@ impl Widget for &Game {
                     // or if trailcell is brightness zero or empty, draw nothin
                     cell.set_char(' ').set_style(Style::reset().bg(bg));
                 }
+            }
+        }
+
+        // draw typed commands
+        for (i, &ch) in self.command.iter().enumerate() {
+            if (i as u16) < area.width {
+                buf[(i as u16, 0)]
+                .set_char(ch).set_fg(fg).set_style(BOLD);
+            }
+            if self.cursor_visible && (self.cursor_pos as u16) < area.width {
+                buf[(self.cursor_pos as u16, 0)]
+                .set_fg(bg).set_bg(fg);
             }
         }
     }
