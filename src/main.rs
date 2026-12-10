@@ -86,7 +86,6 @@ impl Game {
             if event::poll(budget)? {
                 self.handle_event(event::read()?)?;
             }
-            break;
         }
         Ok(())
     }
