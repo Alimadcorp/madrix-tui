@@ -24,7 +24,8 @@ struct TrailCell {
     color: Color
 }
 
-struct Outputs {
+#[derive(Clone)]
+struct Output {
     content: String,
     y: f64,
     color: Color,
@@ -77,7 +78,7 @@ struct Game {
     cursor_pos: usize,
     cursor_visible: bool,
     cursor_timer: Instant,
-    outputs: Vec<Outputs>, // command outputs propagating downwards
+    outputs: Vec<Output>, // command outputs propagating downwards
     tick: u128
 }
 
@@ -144,6 +145,11 @@ impl Game {
         }
     }
 
+    // tuple to color
+    fn t2c(&self, i: (u8, u8, u8)) -> Color {
+        Color::Rgb(i.0, i.1, i.2)
+    }
+
     fn dim_color(&self, color: Color, step: u16) -> Color {
         let step = step.min(12);
         let inv = 12 - step;
@@ -207,7 +213,7 @@ impl Game {
             }
         }
 
-        let fg = Color::Rgb(self.fg_color.0, self.fg_color.1, self.fg_color.2);
+        let fg = self.t2c(self.fg_color);
         // update all raindrops
         // impl of drawFallingCharacters form p5js
         for i in 0..self.w {
@@ -247,15 +253,22 @@ impl Game {
             for row in 0..max_row { // for each y
                 self.trail_set(x, row, ch, fg, 1.0 - 0.5 * (row as f32) / (self.h as f32));
             }
-            for j in (x + 1)..self.w { // for each x
-                if self.trails[(ypos) * self.w + j].brightness < 0.5 {
-                    self.trail_set(j, ypos, ch, fg, 0.5);
+            if ypos < self.h {
+                for j in (x + 1)..self.w { // for each x
+                    if self.trails[(ypos) * self.w + j].brightness < 0.5 {
+                        self.trail_set(j, ypos, ch, fg, 0.5);
+                    }
                 }
             }
         }
         if self.cursor_timer.elapsed() >= Duration::from_millis(500) {
             self.cursor_visible = !self.cursor_visible;
             self.cursor_timer = Instant::now();
+        }
+
+        for o in &mut self.outputs {
+            o.y += self.speed * tfactor;
+            // TODO: leave a mark of all the characters right below onto the trails
         }
     }
 
@@ -375,7 +388,9 @@ impl Game {
     }
 
     fn handle_command(&mut self, cmd: String) {
-        // TODO
+        self.outputs.push(
+            Output { content: cmd, y: 0.0, color: self.t2c(self.fg_color) }
+        );
     }
 
     // update width and height on resize
@@ -409,8 +424,8 @@ impl Game {
 // implementation of the widget renderer
 impl Widget for &Game {
     fn render(self, area: Rect, buf: &mut Buffer) {
-        let bg = Color::Rgb(self.bg_color.0, self.bg_color.1, self.bg_color.2);
-        let fg = Color::Rgb(self.fg_color.0, self.fg_color.1, self.fg_color.2);
+        let bg = self.t2c(self.bg_color);
+        let fg = self.t2c(self.fg_color);
         const BOLD: Style = Style::new().add_modifier(Modifier::BOLD);
         buf.set_style(area, Style::default().bg(bg));
 
@@ -434,7 +449,7 @@ impl Widget for &Game {
             }
         }
 
-        // draw typed commands
+        // draw typed commands, cursor and outputs
         for (i, &ch) in self.command.iter().enumerate() {
             if (i as u16) < area.width {
                 buf[(i as u16, 0)]
@@ -447,6 +462,18 @@ impl Widget for &Game {
             buf[(self.cursor_pos as u16, 0)]
                 .set_fg(bg)
                 .set_bg(fg);
+        }
+        for o in &self.outputs {
+            let list: Vec<char> = o.content.chars().collect();
+            // centering
+            let y = o.y as u16;
+            if y > self.h as u16 { continue; }
+            let mx = (self.w / 2) as u16;
+            let w = (list.len() / 2) as u16;
+            for (i, &c) in list.iter().enumerate() {
+                let x = mx + w - (i as u16);
+                buf[(x, y)].set_char(c).set_fg(fg).set_bg(bg).set_style(BOLD);
+            }
         }
     }
 }
