@@ -10,10 +10,11 @@ use ratatui::{
     DefaultTerminal, Frame, buffer::Buffer, layout::Rect, style::{Color, Modifier, Style}, widgets::Widget,
 };
 // bring math and time utilities into scope
-use std::io;
+use std::{io, time::{Duration, Instant}};
 
 // good morning gng :3c
 
+#[derive(Clone, Copy)]
 struct TrailCell {
     ch: char,
     brightness: f32,
@@ -34,7 +35,10 @@ struct Game {
     speeds2: Vec<f64>,
     // 1D array representing the entire grid
     // every cell has its own set character, that fades out as time passes
-    trail: Vec<TrailCell> 
+    trails: Vec<TrailCell>,
+
+    // target fps
+    fps: u64
 }
 
 impl Game {
@@ -47,7 +51,8 @@ impl Game {
             raindrops2: Vec::new(),
             speeds: Vec::new(),
             speeds2: Vec::new(),
-            trail: Vec::new()
+            trails: Vec::new(),
+            fps: 60
         };
         game.resize(w, h);
         game
@@ -55,17 +60,102 @@ impl Game {
 
     // main loop
     fn run(&mut self, terminal: &mut DefaultTerminal) -> io::Result<()> {
+        // this is the main run function
+        // before drawing, we calculate deltaTime
+        let mut last_frame = Instant::now();
+
         // game loop
         while !self.exit {
+            let now = Instant::now();
+            // deltaTime is duration since last frame
+            let delta = now.duration_since(last_frame).as_secs_f64() * 1000.0;
+            last_frame = now; // till next frame
+
+            // call update
+            self.update(delta);
+            // now call draw, with deltaTime passed
+            terminal.draw(|frame| self.draw(frame))?;
+
+            // wait for events
+            let budget = Duration::from_millis(1000 / self.fps.max(1));
+            if event::poll(budget)? {
+                self.handle_event(event::read()?)?;
+            }
             break;
         }
         Ok(())
     }
 
+    // this is the main update() function
+    // reinterpret of draw() from the p5js program
+    fn update(&mut self, delta: f64) {
+        
+    }
+
+    // draw only forwards to the widget renderer
+    // the p5js draw() takes place in update() here
+    fn draw(&mut self, frame: &mut Frame) {
+        // call the render widget function
+        frame.render_widget(self, frame.area());
+    }
+
+    fn handle_event(&mut self, event: Event) -> io::Result<()> {
+        Ok(())
+    }
+
     // update width and height on resize
     fn resize(&mut self, w: usize, h: usize) {
+        // prevent zero-size by using max(1)
         self.w = w.max(1);
         self.h = h.max(1);
+        // initiate the raindrop arrays
+        self.raindrops = (0..self.w)
+        .map(|_| 0.0)
+        .collect();
+        self.raindrops2 = (0..self.w)
+        .map(|_| 0.0)
+        .collect();
+        // random speeds, ranged 0.5 to 1
+        self.speeds = (0..self.w)
+        .map(|_| 0.5 + fastrand::f64() * 0.5)
+        .collect();
+        self.speeds2 = (0..self.w)
+        .map(|_| 0.5 + fastrand::f64() * 0.5)
+        .collect();
+        // initiate trails (w * h amount of trails, all empty)
+        self.trails = vec![
+            TrailCell {
+                ch: ' ',
+                brightness: 0.0,
+                color: Color::Rgb(0, 255, 0),
+            };
+            self.w * self.h
+        ];
+    }
+}
+
+// implementation of the widget renderer
+impl Widget for &Game {
+    fn render(self, area: Rect, buf: &mut Buffer) {
+        let bg = Color::Rgb(0, 0, 0);
+        let fg = Color::Rgb(0, 255, 0);
+        for y in 0..area.height as usize {
+            for x in 0..area.width as usize {
+                let cell = &mut buf[(x as u16, y as u16)];
+                cell.set_bg(bg);
+
+                if x < self.w && y < self.h {
+                    let t = self.trails[y * self.w + x];
+                    if t.brightness > 0.05 && t.ch != ' ' {
+                        let dimmed = match t.color {
+                            Color::Rgb(r, g, b) => Color::Rgb(
+                                self.bg_color.0 as f32 + ()
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
