@@ -47,7 +47,9 @@ struct Drop {
 struct Particle {
     x: f64,
     y: f64,
-    angle: f64,
+    vx: f64,
+    vy: f64,
+    b: f64
 }
 
 struct Explosion {
@@ -110,6 +112,7 @@ struct Game {
     /// 0: all, 1: dont draw falling characters, 2: dont draw command outputs, 3: dont draw either
     visible: u8,
     score: u64,
+    lscore: u64,
     playing: bool,
     explosions: Vec<Explosion>,
     drops: Vec<Drop>,
@@ -162,6 +165,7 @@ impl Game {
             tick: 0,
             visible: 0,
             score: 0,
+            lscore: 0,
             playing: false,
             explosions: Vec::new(),
             drops: Vec::new(),
@@ -239,6 +243,41 @@ impl Game {
         }
     }
 
+    fn spawn_explosion(&mut self, x: f64, y: f64, count: usize, color: Color) {
+        let particles = (0..count)
+            .map(|i| Particle {
+                x,
+                y,
+                vx: ((i as f64 / count.max(1) as f64) * PI * 2.0).cos() * ((1.0 + fastrand::f64() * 4.0) * 0.15),
+                vy: ((i as f64 / count.max(1) as f64) * PI * 2.0).sin() * ((1.0 + fastrand::f64() * 4.0) * 0.09),
+                b: 255.0
+            })
+            .collect();
+        self.explosions.push(Explosion {
+            particles,
+            elapsed_ms: 1.0,
+            color,
+        });
+    }
+
+    fn lose(&mut self) {
+        self.playing = false;
+        self.layer = 1;
+        self.visible = 0;
+        self.raindrops.fill(0.0);
+        self.raindrops2.fill(0.0);
+        self.drops.clear();
+        self.explosions.clear();
+        self.spawn_timer = 180.0;
+        self.spawn_delay = 60.0;
+        self.drop_vel = 0.1;
+        self.outputs.push(Output {
+            content: format!("GAME OVER! Final Score: {}", self.score),
+            y: 0.0,
+            speed: 0.3,
+        });
+    }
+
     // main loop
     fn run(&mut self, terminal: &mut DefaultTerminal) -> io::Result<()> {
         // this is the uh main run function
@@ -289,19 +328,21 @@ impl Game {
             }
         }
         let fg = self.t2c(self.fg_color);
+        self.lscore = (self.score + self.lscore) / 2;
+        if self.score - self.lscore == 1 { self.lscore = self.score; }
         if self.layer == 0 {
             self.intro_elapsed += (tfactor / (self.fps as f64)) * 1000.0;
 
             // selector to check which stafe we at
-            let stage = if self.intro_elapsed < 4000.0 {
+            let stage = if self.intro_elapsed < 3000.0 {
                 Some(0)
-            } else if self.intro_elapsed < 8000.0 {
+            } else if self.intro_elapsed < 6000.0 {
                 if !self.done1 {
                     self.intro_drops.fill(0.0);
                     self.done1 = true;
                 }
                 Some(1)
-            } else if self.intro_elapsed < 12000.0 {
+            } else if self.intro_elapsed < 9000.0 {
                 if !self.done2 {
                     self.intro_drops.fill(0.0);
                     self.done2 = true;
@@ -315,11 +356,11 @@ impl Game {
                 let beginx = self.w.saturating_sub(icars.len()) / 2;
                 let maxy = (self.h / 2) as f64;
                 for d in 0..self.intro_drops.len() {
-                    self.intro_drops[d] += 0.25 * tfactor;
+                    self.intro_drops[d] += 0.5 * tfactor;
                     if d < icars.len() {
                         let y = (self.intro_drops[d] + self.raindrops[d] / 10.0)
                             .clamp(0.0, maxy) as usize;
-                        self.trail_set(beginx + d, y, icars[d], fg, 0.75);
+                        self.trail_set(beginx + d, y, icars[d], fg, 1.0);
                     }
                 }
             }
@@ -436,7 +477,16 @@ impl Game {
                 code: KeyCode::Esc,
                 kind: KeyEventKind::Press,
                 ..
-            }) => self.exit_pressed(),
+            }) => {
+                // dont directly exit when playing
+                if self.layer == 0 {
+                    self.layer = 1;
+                } else if self.layer == 2 {
+                    self.lose();
+                } else {
+                    self.exit_pressed();
+                }
+            }
             Event::Key(KeyEvent {
                 code: KeyCode::Char('c'),
                 kind: KeyEventKind::Press,
@@ -467,20 +517,28 @@ impl Game {
         if self.layer == 2 {
             if let KeyCode::Char(c) = key.code {
                 let target = c.to_ascii_lowercase();
+                let mut f: bool = false;
                 let mut i = self.drops.len();
                 while i > 0 {
                     i -= 1;
                     if self.drops[i].ch.to_ascii_lowercase() == target {
+                        f = true;
                         let d = self.drops.remove(i);
-                        self.score += (d.speed * 50.0).max(10.0) as u64;
+                        self.score += (d.speed * 50.0) as u64;
                         let col = if d.kind == 1 {
                             self.shields.fill(255.0);
                             Color::Rgb(9, 255, 255)
                         } else {
                             self.t2c(self.fg_color)
                         };
-                        self.spawn_explosion(d.x as f64, d.y, 20, col);
+                        self.spawn_explosion(d.x as f64, d.y, 50, col);
                     }
+                }
+                if !f {
+                    let x = fastrand::usize(..self.w);
+                    let ch = if self.playrange.is_empty() { ' ' } else { self.playrange[fastrand::usize(..self.playrange.len())] };
+                    let speed = 2.0 * self.drop_vel * (0.6 + fastrand::f64() * 0.4);
+                    self.drops.push(Drop { x, y: 0.0, ch, speed, kind: 2 });
                 }
             }
             return;
