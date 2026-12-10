@@ -12,10 +12,29 @@ use ratatui::{
 // bring math and time utilities into scope
 use std::io;
 
+// good morning gng :3c
+
+struct TrailCell {
+    ch: char,
+    brightness: f32,
+    color: Color
+}
+
+// storing the game state
 struct Game {
     exit: bool,
     w: usize,
     h: usize,
+
+    // two arrays for raindrops
+    raindrops: Vec<f64>,
+    raindrops2: Vec<f64>,
+    // two for speed :)
+    speeds: Vec<f64>,
+    speeds2: Vec<f64>,
+    // 1D array representing the entire grid
+    // every cell has its own set character, that fades out as time passes
+    trail: Vec<TrailCell> 
 }
 
 impl Game {
@@ -23,7 +42,12 @@ impl Game {
     fn new(w: usize, h:usize) -> Self {
         let mut game = Self {
             exit: false,
-            w, h
+            w, h,
+            raindrops: Vec::new(),
+            raindrops2: Vec::new(),
+            speeds: Vec::new(),
+            speeds2: Vec::new(),
+            trail: Vec::new()
         };
         game.resize(w, h);
         game
