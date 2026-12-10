@@ -39,6 +39,19 @@ struct Drop {
     kind: u8,
 }
 
+struct Particle {
+    x: f64,
+    y: f64,
+    vx: f64,
+    vy: f64,
+    opacity: f64,
+}
+
+struct Explosion {
+    particles: Vec<Particle>,
+    color: Color
+}
+
 // propagating characters
 // the ones that uh
 // the ones that appear as clones of the command we type, below it
@@ -46,10 +59,6 @@ struct PropChar {
     x: usize,
     y: f64,
     ch: char
-}
-
-struct Explosion {
-    x: usize
 }
 
 // storing the game state
@@ -580,6 +589,8 @@ impl Widget for &Game {
         // draw the matrixx
         for (y, row) in self.trails.chunks_exact(self.w).take(area.height as usize).enumerate() {
             for (x, &t) in row.iter().take(area.width as usize).enumerate() {
+                // prevents crash in case of non-ascii
+                if !t.ch.is_ascii() && (x + 1 == self.w) { continue; }
                 // ok so while the thing is inside the screen
                 let cell = &mut buf[(x as u16, y as u16)];
                 // if brightness is 1, draw a bold white character
@@ -598,13 +609,17 @@ impl Widget for &Game {
         }
 
         // draw typed commands, cursor and outputs
-        for (i, &ch) in self.command.iter().enumerate() {
-            if (i as u16) < area.width {
-                buf[(i as u16, 0)]
-                    .set_char(ch)
-                    .set_fg(fg)
-                    .set_style(BOLD);
+        let mut col: u16 = 0;
+        for &ch in &self.command {
+            let w = if ch.is_ascii() { 1 } else { 2 };
+            if col + w > area.width {
+                break;
             }
+            buf[(col, 0)]
+                .set_char(ch)
+                .set_fg(fg)
+                .set_style(BOLD);
+            col += w;
         }
         if self.cursor_visible && (self.cursor_pos as u16) < area.width {
             buf[(self.cursor_pos as u16, 0)]
@@ -620,7 +635,7 @@ impl Widget for &Game {
             let w = (list.len() / 2) as u16;
             for (i, &c) in list.iter().enumerate() {
                 let x = (mx + (i as u16)).saturating_sub(w);
-                if x < area.width {
+                if x + 1 < area.width {
                     buf[(x, y)].set_char(c).set_fg(Color::White).set_bg(bg).set_style(BOLD);
                 }
             }
