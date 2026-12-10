@@ -30,6 +30,15 @@ struct Outputs {
     color: Color,
 }
 
+// propagating characters
+// the ones that uh
+// the ones that appear as clones of the command we type, below it
+struct PropChar {
+    x: usize,
+    y: f64,
+    ch: char
+}
+
 // storing the game state
 struct Game {
     exit: bool, // instantly exits when set to true
@@ -63,7 +72,7 @@ struct Game {
     command: Vec<char>,
     prev_commands: Vec<Vec<char>>, // array of character strings
     rollback: usize, // how far back have we scrolled in prev commands
-    char_prog: Vec<usize>,
+    char_prog: Vec<PropChar>,
     // cursor stuff
     cursor_pos: usize,
     cursor_visible: bool,
@@ -125,6 +134,19 @@ impl Game {
         }
     }
 
+    fn dim_color(&self, color: Color, step: u16) -> Color {
+        let step = step.min(12);
+        let inv = 12 - step;
+        match color {
+            Color::Rgb(r, g, b) => Color::Rgb(
+                ((self.bg_color.0 as u16 * inv + r as u16 * step) / 12) as u8,
+                ((self.bg_color.1 as u16 * inv + g as u16 * step) / 12) as u8,
+                ((self.bg_color.2 as u16 * inv + b as u16 * step) / 12) as u8,
+            ),
+            other => other,
+        }
+    }
+
     // main loop
     fn run(&mut self, terminal: &mut DefaultTerminal) -> io::Result<()> {
         // this is the uh main run function
@@ -175,24 +197,6 @@ impl Game {
         }
 
         let fg = Color::Rgb(self.fg_color.0, self.fg_color.1, self.fg_color.2);
-        // propagate the characters of the typed command
-        for i in 0..self.char_prog.len() {
-            let prog = self.char_prog[i];
-            for j in 0..prog.min(self.h) {
-                self.trail_set(i, j, self.command[i], fg, 0.8);
-            }
-            if prog < self.h {
-                for j in i..self.w {
-                    self.trail_set(j, prog, self.command[i], fg, 0.8);
-                }
-            }
-            self.char_prog[i] = self.char_prog[i].saturating_add(1);
-        }
-        if self.cursor_timer.elapsed() >= Duration::from_millis(500) {
-            self.cursor_visible = !self.cursor_visible;
-            self.cursor_timer = Instant::now();
-        }
-
         // update all raindrops
         // impl of drawFallingCharacters form p5js
         for i in 0..self.w {
@@ -220,6 +224,30 @@ impl Game {
                 let ch1 = Self::crandom(&self.range);
                 self.trail_set(i, self.raindrops2[i] as usize, ch1, fg, 1.0);
             }
+        }
+
+        // propagate the characters of the typed command
+        // ok this borrowing is wild stuff
+        let mut char_prog = std::mem::take(&mut self.char_prog);
+        char_prog.retain_mut(|fc| {
+            let row = fc.y as usize;
+            if row < self.h {
+                let brightness = (1.5 - (row as f32) / (self.h as f32)).min(0.95);
+                self.trail_set(fc.x, row, fc.ch, fg, brightness);
+                for j in (fc.x + 1)..self.w {
+                    let idx = row * self.w + j;
+                    if self.trails[idx].brightness < 0.5 {
+                        self.trail_set(j, row, fc.ch, fg, 0.5);
+                    }
+                }
+            }
+            fc.y += 0.5 * tfactor;
+            (fc.y as usize) < self.h
+        });
+        self.char_prog = char_prog;
+        if self.cursor_timer.elapsed() >= Duration::from_millis(500) {
+            self.cursor_visible = !self.cursor_visible;
+            self.cursor_timer = Instant::now();
         }
     }
 
@@ -263,14 +291,12 @@ impl Game {
                 if !self.command.is_empty() && self.cursor_pos > 0 {
                     self.cursor_pos -= 1; // decrement index
                     self.command.remove(self.cursor_pos); // remove at index
-                    self.char_prog.remove(self.cursor_pos); // remove propagating characters
                 }
             }
             KeyCode::Delete => {
                 // delete keys to the right
                 if self.cursor_pos < self.command.len() {
                     self.command.remove(self.cursor_pos);
-                    self.char_prog.remove(self.cursor_pos);
                 }
             }
             KeyCode::Left => {
@@ -293,8 +319,7 @@ impl Game {
                 if self.rollback < self.prev_commands.len() {
                     self.rollback += 1;
                     self.command = self.prev_commands[self.rollback - 1].clone();
-                    self.cursor_pos = self.command.len() - 1;
-                    self.char_prog = vec![0; self.command.len()];
+                    self.cursor_pos = self.command.len();
                 }
             }
             KeyCode::Down => {
@@ -302,14 +327,12 @@ impl Game {
                     // load future command relative to current rollback posision
                     self.rollback -= 1;
                     self.command = self.prev_commands[self.rollback - 1].clone();
-                    self.cursor_pos = self.command.len() - 1;
-                    self.char_prog = vec![0; self.command.len()];
+                    self.cursor_pos = self.command.len();
                 } else if self.rollback == 1 {
                     // clear out everything P:
                     self.rollback = 0;
                     self.command.clear();
                     self.cursor_pos = 0;
-                    self.char_prog.clear();
                 }
             }
             KeyCode::Enter => {
@@ -318,7 +341,6 @@ impl Game {
                     let cmd: String = self.command.iter().collect(); // collect as string
                     // clear out command
                     self.command.clear();
-                    self.char_prog.clear();
                     self.cursor_pos = 0;
                     self.rollback = 0;
 
@@ -328,12 +350,11 @@ impl Game {
             KeyCode::Char(c) => {
                 if self.cursor_pos < self.command.len() {
                     self.command[self.cursor_pos] = c;
-                    self.cursor_pos += 1;
                 } else {
                     self.command.insert(self.cursor_pos, c);
-                    self.char_prog.insert(self.cursor_pos, 0);
-                    self.cursor_pos += 1;
                 }
+                self.char_prog.push(PropChar { x: self.cursor_pos, y: 0.0, ch: c });
+                self.cursor_pos += 1;
             }
             _ => {}
         }
@@ -389,15 +410,8 @@ impl Widget for &Game {
                     cell.set_char(t.ch).set_style(Style::reset().fg(Color::White).bg(bg).add_modifier(Modifier::BOLD));
                 } else if t.brightness > 0.05 && t.ch != ' ' {
                     // otherwise draw a dimmed character
-                    let b = (t.brightness * 12.0).round() / 12.0;
-                    let dimmed = match t.color {
-                        Color::Rgb(r, g, b_col) => Color::Rgb(
-                            (self.bg_color.0 as f32 + (r as f32 - self.bg_color.0 as f32) * b) as u8,
-                            (self.bg_color.1 as f32 + (g as f32 - self.bg_color.1 as f32) * b) as u8,
-                            (self.bg_color.2 as f32 + (b_col as f32 - self.bg_color.2 as f32) * b) as u8,
-                        ),
-                        other => other,
-                    };
+                    let step = (t.brightness.clamp(0.0, 1.0) * 12.0).round() as u16;
+                    let dimmed = self.dim_color(t.color, step);
                     cell.set_char(t.ch).set_style(Style::reset().fg(dimmed).bg(bg));
                 } else {
                     // or if trailcell is brightness zero or empty, draw nothin
@@ -410,12 +424,15 @@ impl Widget for &Game {
         for (i, &ch) in self.command.iter().enumerate() {
             if (i as u16) < area.width {
                 buf[(i as u16, 0)]
-                .set_char(ch).set_fg(fg).set_style(BOLD);
+                    .set_char(ch)
+                    .set_fg(fg)
+                    .set_style(BOLD);
             }
-            if self.cursor_visible && (self.cursor_pos as u16) < area.width {
-                buf[(self.cursor_pos.max(1) as u16, 0)]
-                .set_fg(bg).set_bg(fg);
-            }
+        }
+        if self.cursor_visible && (self.cursor_pos as u16) < area.width {
+            buf[(self.cursor_pos as u16, 0)]
+                .set_fg(bg)
+                .set_bg(fg);
         }
     }
 }
