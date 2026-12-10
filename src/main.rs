@@ -54,7 +54,7 @@ struct Particle {
 
 struct Explosion {
     particles: Vec<Particle>,
-    elapsed_ms: f64,
+    deletee: bool,
     color: Color
 }
 
@@ -255,7 +255,7 @@ impl Game {
             .collect();
         self.explosions.push(Explosion {
             particles,
-            elapsed_ms: 1.0,
+            deletee: false,
             color,
         });
     }
@@ -433,7 +433,7 @@ impl Game {
                     self.cursor_timer = Instant::now();
                 }
                 let h: usize = self.h; let mut se: bool = false;
-                self.outputs.retain_mut(|o| { 
+                self.outputs.retain_mut(|o| {
                     o.y += o.speed * tfactor;
                     if o.content == "Exiting Application." && o.y > self.h as f64 { se = true; }
                     o.y < (h as f64) 
@@ -458,8 +458,68 @@ impl Game {
                     self.cursor_visible = false;
                 }
             }
-        } else if self.layer == 2 {
+        }
+        if self.layer == 2 {
+            // spawning
+            if self.spawn_timer <= 0.0 {
+                let x = fastrand::usize(..self.w);
+                let ch = if self.playrange.is_empty() { ' ' } else { self.playrange[fastrand::usize(..self.playrange.len())] };
+                let speed = self.drop_vel * (0.6 + fastrand::f64() * 0.4);
+                let kind = if fastrand::f64() > 0.98 { 1 } else { 0 }; // 1 = cyan shield repair
+                self.drops.push(Drop { x, y: 0.0, ch, speed, kind });
+                self.spawn_timer = self.spawn_delay;
+                if self.drop_vel < self.max_speed { self.drop_vel += self.g_rs; }
+                if self.spawn_delay > self.min_delay { self.spawn_delay -= self.g_rd; }
+            } else {
+                self.spawn_timer -= tfactor;
+            }
 
+            // movement and collision with screen's bottom eddge
+            let bottom = self.h.saturating_sub(1) as f64;
+            let mut hit_shield = false;
+            let mut lost = false;
+            let mut i = self.drops.len();
+            while i > 0 {
+                i -= 1;
+                self.drops[i].y += self.drops[i].speed * tfactor;
+                if self.drops[i].y >= bottom {
+                    let dx = self.drops[i].x.min(self.w - 1);
+                    if self.shields.get(dx).copied().unwrap_or(0.0) > 0.0 {
+                        self.spawn_explosion(dx as f64, bottom, 50, Color::Rgb(255, 0, 0));
+                        for col in 0..self.w {
+                            let dist = (dx as f64 - col as f64).abs() + 0.001;
+                            self.shields[col] -= (255.0 / dist) * 2.0;
+                        }
+                        self.drops.remove(i);
+                        hit_shield = true;
+                    } else if self.drops[i].y > (self.h + 2) as f64 {
+                        lost = true;
+                        break;
+                    }
+                }
+                let col = if self.drops[i].kind == 1 { Color::Rgb(9, 255, 255) } else { if self.drops[i].kind == 2 { Color::Rgb(255, 130, 9) } else { fg } };
+                self.trail_set(self.drops[i].x as usize, self.drops[i].y as usize, self.drops[i].ch, col, 0.9);
+            }
+            if hit_shield { print!("\x07"); } // makes a sound
+            if lost {
+                self.lose();
+                return;
+            }
+
+            // explosion update loop
+            for expl in &mut self.explosions {
+                let mut z: bool = false;
+                for p in &mut expl.particles {
+                    p.vx *= 0.9;
+                    p.vy *= 0.9;
+                    p.x += p.vx * tfactor;
+                    p.y += p.vy * tfactor;
+                    p.b -= 8.0 * tfactor;
+                    if p.b >= 0.0 { z = true; }
+                }
+                if !z { expl.deletee = true; }
+            }
+            self.explosions.retain(|e| !e.deletee);
         }
     }
 
@@ -529,7 +589,9 @@ impl Game {
                             self.shields.fill(255.0);
                             Color::Rgb(9, 255, 255)
                         } else {
-                            self.t2c(self.fg_color)
+                            if d.kind == 2 { Color::Rgb(255, 130, 9) } else {
+                                self.t2c(self.fg_color)
+                            }
                         };
                         self.spawn_explosion(d.x as f64, d.y, 50, col);
                     }
@@ -772,24 +834,59 @@ impl Widget for &Game {
             }
         }
 
-        // draw typed commands, cursor and outputs
-        let mut col: u16 = 0;
-        for &ch in &self.command {
-            let w = if ch.is_ascii() { 1 } else { 2 };
-            if col + w > area.width {
-                break;
+        if self.layer == 2 {
+            for expl in &self.explosions {
+                for p in &expl.particles {
+                    let (x, y) = (p.x.round() as i32, p.y.round() as i32);
+                    if x >= 0 && y >= 0 && (x as u16) < area.width && (y as u16) < area.height {
+                        let idx = ((x + y).unsigned_abs() as usize) % self.range.len().max(1);
+                        let ch = self.range.get(idx).copied().unwrap_or('*');
+                        let bge = if p.b > 230.0 { fg } else { bg };
+                        buf[(x as u16, y as u16)].set_char(ch).set_fg(self.dim_color(expl.color, (p.b.clamp(0.0, 255.0) * 12.0 / 255.0).round() as u16)).set_bg(bge);
+                    }
+                }
             }
-            buf[(col, 0)]
-                .set_char(ch)
-                .set_fg(fg)
-                .set_style(BOLD);
-            col += w;
+
+            for d in &self.drops {
+                let (x, y) = (d.x as u16, d.y as u16);
+                if x < area.width && y < area.height {
+                    let col = if d.kind == 1 { Color::Rgb(9, 255, 255) } else { if d.kind == 2 { Color::Rgb(255, 130, 9) } else { fg } };
+                    buf[(x, y)].set_char(d.ch).set_fg(col).set_style(BOLD);
+                }
+            }
+
+            let bottom_y = area.height.saturating_sub(1);
+            for x in 0..area.width as usize {
+                if let Some(&hp) = self.shields.get(x) {
+                    let step = ((hp.clamp(0.0, 255.0) / 255.0) * 12.0).round() as u16;
+                    if step > 0 {
+                        buf[(x as u16, bottom_y)].set_char('█').set_fg(self.dim_color(fg, step));
+                    }
+                }
+            }
+            let score_str = format!(" Score: {} ", self.lscore);
+            buf.set_string(0, bottom_y - 1, &score_str, Style::default().fg(fg).bg(bg).add_modifier(Modifier::BOLD));
+        } else if self.layer == 1 {
+            // draw typed commands, cursor and outputs
+            let mut col: u16 = 0;
+            for &ch in &self.command {
+                let w = if ch.is_ascii() { 1 } else { 2 };
+                if col + w > area.width {
+                    break;
+                }
+                buf[(col, 0)]
+                    .set_char(ch)
+                    .set_fg(fg)
+                    .set_style(BOLD);
+                col += w;
+            }
+            if self.cursor_visible && (self.cursor_pos as u16) < area.width {
+                buf[(self.cursor_pos as u16, 0)]
+                    .set_fg(bg)
+                    .set_bg(fg);
+            }
         }
-        if self.cursor_visible && (self.cursor_pos as u16) < area.width {
-            buf[(self.cursor_pos as u16, 0)]
-                .set_fg(bg)
-                .set_bg(fg);
-        }
+
         for o in &self.outputs {
             let list: Vec<char> = o.content.chars().collect();
             // centering
