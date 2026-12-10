@@ -5,12 +5,12 @@
 // github: https://github.com/Alimadcorp/madrix-tui
 
 // bring ratatui and crossterm items into scope
-use crossterm::{event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers}, style::style};
+use crossterm::{event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers}};
 use ratatui::{
     DefaultTerminal, Frame, buffer::Buffer, layout::Rect, style::{Color, Modifier, Style}, widgets::Widget,
 };
 // bring math and time utilities into scope
-use std::{io, time::{Duration, Instant}, vec};
+use std::{io, time::{Duration, Instant}};
 
 // good morning gng :3c
 
@@ -201,8 +201,8 @@ impl Game {
         self.raindrops.resize_with(self.w, || -(fastrand::f64() * (self.h as f64 * 1.0)));
         self.raindrops2.resize_with(self.w, || -(fastrand::f64() * (self.h as f64 * 1.0)));
         // random speeds, ranged 0.5 to 1
-        self.speeds.resize_with(self.w, || -0.5 + fastrand::f64() * 0.5);
-        self.speeds2.resize_with(self.w, || -0.5 + fastrand::f64() * 0.5);
+        self.speeds.resize_with(self.w, || 0.5 + fastrand::f64() * 0.5);
+        self.speeds2.resize_with(self.w, || 0.5 + fastrand::f64() * 0.5);
         // trail migration
         let mut _trails = vec![
             TrailCell { ch: ' ', brightness: 0.0, color: Color::Rgb(0, 0, 0) }; 
@@ -211,10 +211,11 @@ impl Game {
         if !self.trails.is_empty() {
             for y in 0.._h.min(self.h) {
                 for x in 0.._w.min(self.w) {
-                    _trails[y + self.w + x] = self.trails[y * _w + x];
+                    _trails[y * self.w + x] = self.trails[y * _w + x];
                 }
             }
         }
+        self.trails = _trails;
     }
 }
 
