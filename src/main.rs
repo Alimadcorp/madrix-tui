@@ -48,6 +48,7 @@ struct Game {
     fade_rate: f32, // rate at which characters fade
     speed: f64, // speed of falling characters in matrix mode
     max_speed: f64,
+    sdev: f64, // speed deviation
     range: Vec<char> // range of characters currently selected
 }
 
@@ -66,8 +67,9 @@ impl Game {
             bg_color: (0, 0, 0),
             fg_color: (0, 255, 0),
             fade_rate: 20.0 / 255.0,
-            speed: 1.0,
+            speed: 0.5,
             max_speed: 1.3,
+            sdev: 0.5,
             range: ALL_CHARS.chars().collect()
         };
         game.resize(w, h);
@@ -201,8 +203,8 @@ impl Game {
         self.raindrops.resize_with(self.w, || -(fastrand::f64() * (self.h as f64 * 1.0)));
         self.raindrops2.resize_with(self.w, || -(fastrand::f64() * (self.h as f64 * 1.0)));
         // random speeds, ranged 0.5 to 1
-        self.speeds.resize_with(self.w, || 0.5 + fastrand::f64() * 0.5);
-        self.speeds2.resize_with(self.w, || 0.5 + fastrand::f64() * 0.5);
+        self.speeds.resize_with(self.w, || self.sdev + fastrand::f64() * (1.0 - self.sdev));
+        self.speeds2.resize_with(self.w, || self.sdev + fastrand::f64() * (1.0 - self.sdev));
         // trail migration
         let mut _trails = vec![
             TrailCell { ch: ' ', brightness: 0.0, color: Color::Rgb(0, 0, 0) }; 
