@@ -1,7 +1,7 @@
 [package]
 name = "madrix"
 description = "a terminal game where you have to type characters before they touch the bottom edge of the screen"
-version = "1.0.0"
+version = "1.0.1"
 edition = "2021"
 license = "GPL-3.0-only"
 authors = ["Ali <ali@alimad.co>"]
