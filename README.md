@@ -44,3 +44,9 @@ git clone https://github.com/Alimadcorp/madrix-tui
 cd madrix-tui
 cargo run
 ```
+
+## contributing:
+
+`src/main.rs` and `Cargo.toml` are the only source files. make edits and open a pull request. if i dont merge it in a few days, just email me here: `ali@alimad.co`. `sketch.js` is actually the web game which this is a remake of :P
+
+made with <3 by Muhammad Ali
