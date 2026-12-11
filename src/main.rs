@@ -188,6 +188,29 @@ impl Game {
         game
     }
 
+    // file storage
+    fn score_path() -> Option<PathBuf> {
+        // ok so this will theoretically work on windows
+        if let Ok(appdata) = env::var("APPDATA") {
+            if !appdata.is_empty() {
+                return Some(PathBuf::from(appdata).join("madrix-tui").join("highscore"));
+            }
+        }
+        // for linux
+        if let Ok(xdg) = env::var("XDG_DATA_HOME") {
+            if !xdg.is_empty() { return Some(PathBuf::from(xdg).join("madrix-tui").join("highscore")); }
+        }
+        env::var("HOME").or_else(|_| env::var("USERPROFILE")).ok().map(|home| PathBuf::from(home).join(".madrix_highscore"))
+    }
+
+    fn load() -> u64 {
+        Self::score_path().and_then(|p| fs::read_to_string(p).ok()).and_then(|s| s.trim().parse().ok()).unwrap_or(0)
+    }
+
+    fn save(&self) {
+        if let Some(p) = Self::score_path() { let _ = fs::write(p, self.hscore.to_string()); }
+    }
+
     // helper funtions
     fn crandom(pool: &[char], x: usize, y: usize, o: u128) -> char {
         if pool.is_empty() {
@@ -546,7 +569,7 @@ impl Game {
                     };
                     self.trail_set(self.drops[i].x as usize, self.drops[i].y as usize, self.drops[i].ch, col, b);
                 }
-                if hit_shield { print!("\x07"); }
+                if hit_shield { print!("\x07"); let _ = io::stdout().flush(); }
                 if lost {
                     self.lose();
                 }
