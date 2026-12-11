@@ -22,7 +22,7 @@ since the submission to Melon Jam 5, here are the few additions im planning to m
 cargo install madrix
 ```
 
-make sure to have cargo in your PATH, then run `madrix` in the terminal to play
+make sure to have cargo in your PATH, then run `madrix` in the terminal to play.
 
 [releases](https://github.com/Alimadcorp/madrix-tui/releases/latest)
 
