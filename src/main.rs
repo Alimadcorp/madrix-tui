@@ -10,7 +10,7 @@ use ratatui::{
     DefaultTerminal, Frame, buffer::Buffer, layout::Rect, style::{Color, Modifier, Style}, widgets::Widget,
 };
 // bring math and time utilities into scope
-use std::{f64::consts::PI, io, time::{Duration, Instant}};
+use std::{env, f64::consts::PI, fs, io::{self, Write}, path::PathBuf, time::{Duration, Instant}};
 
 // good morning gng :3c
 
@@ -113,6 +113,7 @@ struct Game {
     visible: u8,
     score: u64,
     lscore: u64,
+    hscore: u64,
     playing: bool,
     explosions: Vec<Explosion>,
     drops: Vec<Drop>,
@@ -164,6 +165,7 @@ impl Game {
             outputs: Vec::new(),
             tick: 0,
             visible: 0,
+            hscore: Self::load(),
             score: 0,
             lscore: 0,
             playing: false,
@@ -265,10 +267,18 @@ impl Game {
         self.spawn_timer = 180.0;
         self.spawn_delay = 60.0;
         self.drop_vel = 0.1;
+        let msg = if self.score > self.hscore {
+            self.hscore = self.score;
+            self.save();
+            format!("New High Score: {}", self.score)
+        } else {
+            format!("Ye scored: {} (Best: {})", self.score, self.hscore)
+        };
+
         self.outputs.push(Output {
-            content: format!("Ye scored: {}", self.score),
-            y: 0.0,
-            speed: 0.3,
+            content: msg,
+            y: -2.0,
+            speed: 0.2,
         });
     }
 
