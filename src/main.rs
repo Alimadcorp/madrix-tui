@@ -213,22 +213,6 @@ impl Game {
         }
     }
 
-    fn fire_color(t: f32) -> Color {
-        let t = t.clamp(0.0, 1.0);
-        if t > 0.75 {
-            let k = (t - 0.75) / 0.25;
-            Color::Rgb(255, (220.0 + 35.0 * k) as u8, (40.0 + 160.0 * k) as u8)
-        } else if t > 0.4 {
-            let k = (t - 0.4) / 0.35;
-            Color::Rgb(255, (110.0 + 110.0 * k) as u8, (10.0 + 30.0 * k) as u8)
-        } else {
-            let k = t / 0.4;
-            Color::Rgb((180.0 + 75.0 * k) as u8,
-            (20.0 + 90.0 * k) as u8,
-            (10.0 * k) as u8)
-        }
-    }
-
     fn parse_rgb(param: &str) -> Option<(u8, u8, u8)> {
         let nums: Vec<&str> = param.split(',').collect();
         if nums.len() != 3 { 
@@ -277,17 +261,12 @@ impl Game {
 
     fn lose(&mut self) {
         self.playing = false;
-        self.layer = 1;
-        self.visible = 0;
-        self.raindrops.fill(0.0);
-        self.raindrops2.fill(0.0);
         self.drops.clear();
-        self.explosions.clear();
         self.spawn_timer = 180.0;
         self.spawn_delay = 60.0;
         self.drop_vel = 0.1;
         self.outputs.push(Output {
-            content: format!("GAME OVER! Final Score: {}", self.score),
+            content: format!("Ye scored: {}", self.score),
             y: 0.0,
             speed: 0.3,
         });
@@ -504,66 +483,66 @@ impl Game {
             }
         }
         if self.layer == 2 {
-            // spawning
-            if self.spawn_timer <= 0.0 {
-                let x = fastrand::usize(..self.w);
-                let ch = if self.playrange.is_empty() { ' ' } else { self.playrange[fastrand::usize(..self.playrange.len())] };
-                let speed = self.drop_vel * (0.6 + fastrand::f64() * 0.4);
-                let kind = if fastrand::f64() > 0.98 { 1 } else { 0 }; // 1 = cyan shield repair
-                self.drops.push(Drop { x, y: 0.0, ch, speed, kind });
-                self.spawn_timer = self.spawn_delay;
-                if self.drop_vel < self.max_speed { self.drop_vel += self.g_rs; }
-                if self.spawn_delay > self.min_delay { self.spawn_delay -= self.g_rd; }
-            } else {
-                self.spawn_timer -= tfactor;
-            }
-
-            // movement and collision with screen's bottom eddge
-            let bottom = self.h.saturating_sub(1) as f64;
-            let mut hit_shield = false;
-            let mut lost = false;
-            let mut i = self.drops.len();
-            while i > 0 {
-                i -= 1;
-                self.drops[i].y += self.drops[i].speed * tfactor;
-                if self.drops[i].y >= bottom {
-                    let dx = self.drops[i].x.min(self.w - 1);
-                    if self.shields.get(dx).copied().unwrap_or(0.0) > 0.0 {
-                        self.spawn_explosion(dx as f64, bottom, 50, Color::Rgb(255, 0, 0));
-                        for col in 0..self.w {
-                            let dist = (dx as f64 - col as f64).abs() + 0.001;
-                            self.shields[col] -= (255.0 / dist) * 2.0;
-                        }
-                        self.drops.remove(i);
-                        hit_shield = true;
-                    } else if self.drops[i].y > (self.h + 2) as f64 {
-                        lost = true;
-                        break;
-                    }
+            if self.playing {
+                // spawning
+                if self.spawn_timer <= 0.0 {
+                    let x = fastrand::usize(..self.w);
+                    let ch = if self.playrange.is_empty() { ' ' } else { self.playrange[fastrand::usize(..self.playrange.len())] };
+                    let speed = self.drop_vel * (0.6 + fastrand::f64() * 0.4);
+                    let kind = if fastrand::f64() > 0.98 { 1 } else { 0 }; // 1 = cyan shield repair
+                    self.drops.push(Drop { x, y: 0.0, ch, speed, kind });
+                    self.spawn_timer = self.spawn_delay;
+                    if self.drop_vel < self.max_speed { self.drop_vel += self.g_rs; }
+                    if self.spawn_delay > self.min_delay { self.spawn_delay -= self.g_rd; }
+                } else {
+                    self.spawn_timer -= tfactor;
                 }
-                let dx = self.drops[i].x as usize;
-                let dy = self.drops[i].y as usize;
-                let col = if self.drops[i].kind == 1 {
-                    Color::Rgb(9, 255, 255)
-                } else if self.drops[i].kind == 2 {
-                    Color::Rgb(255, 130, 9)
-                } else {
-                    fg
-                };
-                let b = if self.drops[i].kind == 2 {
-                    2.2 + fastrand::f32() * 0.8 // > 1.0 so it diffuses & lingers longer
-                } else {
-                    230.0 / 255.0
-                };
-                self.trail_set(self.drops[i].x as usize, self.drops[i].y as usize, self.drops[i].ch, col, b);
-            }
-            if hit_shield { print!("\x07"); } // makes a sound
-            if lost {
-                self.lose();
-                return;
+
+                // movement and collision with screen's bottom edge
+                let bottom = self.h.saturating_sub(1) as f64;
+                let mut hit_shield = false;
+                let mut lost = false;
+                let mut i = self.drops.len();
+                while i > 0 {
+                    i -= 1;
+                    self.drops[i].y += self.drops[i].speed * tfactor;
+                    if self.drops[i].y >= bottom {
+                        let dx = self.drops[i].x.min(self.w - 1);
+                        if self.shields.get(dx).copied().unwrap_or(0.0) > 0.0 {
+                            self.spawn_explosion(dx as f64, bottom, 50, Color::Rgb(255, 0, 0));
+                            for col in 0..self.w {
+                                let dist = (dx as f64 - col as f64).abs() + 0.001;
+                                self.shields[col] -= (255.0 / dist) * 2.0;
+                            }
+                            self.drops.remove(i);
+                            hit_shield = true;
+                        } else if self.drops[i].y > (self.h + 2) as f64 {
+                            self.spawn_explosion(dx as f64, bottom, 80, Color::Rgb(255, 0, 0));
+                            lost = true;
+                            break;
+                        }
+                    }
+                    let col = if self.drops[i].kind == 1 {
+                        Color::Rgb(9, 255, 255)
+                    } else if self.drops[i].kind == 2 {
+                        Color::Rgb(255, 130, 9)
+                    } else {
+                        fg
+                    };
+                    let b = if self.drops[i].kind == 2 {
+                        2.2 + fastrand::f32() * 0.8
+                    } else {
+                        230.0 / 255.0
+                    };
+                    self.trail_set(self.drops[i].x as usize, self.drops[i].y as usize, self.drops[i].ch, col, b);
+                }
+                if hit_shield { print!("\x07"); }
+                if lost {
+                    self.lose();
+                }
             }
 
-            // explosion update loop
+            // explosion update loop (continues running even after self.playing becomes false)
             for expl in &mut self.explosions {
                 let mut z: bool = false;
                 for p in &mut expl.particles {
@@ -577,6 +556,14 @@ impl Game {
                 if !z { expl.deletee = true; }
             }
             self.explosions.retain(|e| !e.deletee);
+
+            // once all explosions have finished after losing, fade the matrix rain back in
+            if !self.playing && self.explosions.is_empty() {
+                self.layer = 1;
+                self.visible = 0;
+                self.raindrops.fill(0.0);
+                self.raindrops2.fill(0.0);
+            }
         }
     }
 
@@ -632,6 +619,9 @@ impl Game {
         }
 
         if self.layer == 2 {
+            if !self.playing {
+                return;
+            }
             if let KeyCode::Char(c) = key.code {
                 let target = c.to_ascii_lowercase();
                 let mut f: bool = false;
