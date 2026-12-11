@@ -202,15 +202,30 @@ impl Game {
         pool[(h) % pool.len()]
     }
 
-    // helper to update trail characters
     fn trail_set(&mut self, x: usize, y: usize, ch: char, color: Color, brightness: f32) {
         if x < self.w && y < self.h {
             let idx = y * self.w + x;
             self.trails[idx] = TrailCell {
                 ch,
                 brightness,
-                color,
+                color
             };
+        }
+    }
+
+    fn fire_color(t: f32) -> Color {
+        let t = t.clamp(0.0, 1.0);
+        if t > 0.75 {
+            let k = (t - 0.75) / 0.25;
+            Color::Rgb(255, (220.0 + 35.0 * k) as u8, (40.0 + 160.0 * k) as u8)
+        } else if t > 0.4 {
+            let k = (t - 0.4) / 0.35;
+            Color::Rgb(255, (110.0 + 110.0 * k) as u8, (10.0 + 30.0 * k) as u8)
+        } else {
+            let k = t / 0.4;
+            Color::Rgb((180.0 + 75.0 * k) as u8,
+            (20.0 + 90.0 * k) as u8,
+            (10.0 * k) as u8)
         }
     }
 
@@ -327,9 +342,38 @@ impl Game {
                 cell.brightness = (cell.brightness - self.fade_rate * (tfactor as f32)).max(0.0);
             }
         }
+
+        // diffuse excess brightness to neighbors in play mode
+        if self.layer == 2 {
+            let mut next = self.trails.clone();
+            for y in 0..self.h {
+                for x in 0..self.w {
+                    let idx = y * self.w + x;
+                    let src = self.trails[idx];
+                    if src.brightness > 1.0 {
+                        let excess = (src.brightness - 1.0) * 0.4;
+                        next[idx].brightness -= excess;
+
+                        for (dx, dy) in [(-1isize, 0), (1, 0), (0, -1), (0, 1)] {
+                            let nx = x as isize + dx;
+                            let ny = y as isize + dy;
+                            if nx >= 0 && ny >= 0 && (nx as usize) < self.w && (ny as usize) < self.h {
+                                let nidx = (ny as usize) * self.w + (nx as usize);
+                                let share = excess * (0.15 + fastrand::f32() * 0.2);
+                                next[nidx].brightness += share;
+                                next[nidx].ch = src.ch;
+                                next[nidx].color = src.color;
+                            }
+                        }
+                    }
+                }
+            }
+            self.trails = next;
+        }
+
         let fg = self.t2c(self.fg_color);
         self.lscore = (self.score + self.lscore) / 2;
-        if self.score - self.lscore == 1 { self.lscore = self.score; }
+        if self.score.saturating_sub(self.lscore) == 1 { self.lscore = self.score; }
         if self.layer == 0 {
             self.intro_elapsed += (tfactor / (self.fps as f64)) * 1000.0;
 
@@ -497,8 +541,21 @@ impl Game {
                         break;
                     }
                 }
-                let col = if self.drops[i].kind == 1 { Color::Rgb(9, 255, 255) } else { if self.drops[i].kind == 2 { Color::Rgb(255, 130, 9) } else { fg } };
-                self.trail_set(self.drops[i].x as usize, self.drops[i].y as usize, self.drops[i].ch, col, 0.9);
+                let dx = self.drops[i].x as usize;
+                let dy = self.drops[i].y as usize;
+                let col = if self.drops[i].kind == 1 {
+                    Color::Rgb(9, 255, 255)
+                } else if self.drops[i].kind == 2 {
+                    Color::Rgb(255, 130, 9)
+                } else {
+                    fg
+                };
+                let b = if self.drops[i].kind == 2 {
+                    2.2 + fastrand::f32() * 0.8 // > 1.0 so it diffuses & lingers longer
+                } else {
+                    230.0 / 255.0
+                };
+                self.trail_set(self.drops[i].x as usize, self.drops[i].y as usize, self.drops[i].ch, col, b);
             }
             if hit_shield { print!("\x07"); } // makes a sound
             if lost {
@@ -820,8 +877,9 @@ impl Widget for &Game {
                 // ok so while the thing is inside the screen
                 let cell = &mut buf[(x as u16, y as u16)];
                 // if brightness is 1, draw a bold white character
-                if t.brightness == 1.0 && t.ch != ' ' {
-                    cell.set_char(t.ch).set_style(Style::reset().fg(Color::White).bg(bg).add_modifier(Modifier::BOLD));
+                if t.brightness >= 1.0 && t.ch != ' ' {
+                    let head_col = if t.brightness > 1.3 { Color::White } else { t.color };
+                    cell.set_char(t.ch).set_style(Style::reset().fg(head_col).bg(bg).add_modifier(Modifier::BOLD));
                 } else if t.brightness > 0.05 && t.ch != ' ' {
                     // otherwise draw a dimmed character
                     let step = (t.brightness.clamp(0.0, 1.0) * 12.0).round() as u16;
@@ -850,7 +908,7 @@ impl Widget for &Game {
             for d in &self.drops {
                 let (x, y) = (d.x as u16, d.y as u16);
                 if x < area.width && y < area.height {
-                    let col = if d.kind == 1 { Color::Rgb(9, 255, 255) } else { if d.kind == 2 { Color::Rgb(255, 130, 9) } else { fg } };
+                    let col = if d.kind == 1 { Color::Rgb(9, 255, 255) } else { if d.kind == 2 { Color::White } else { fg } };
                     buf[(x, y)].set_char(d.ch).set_fg(col).set_style(BOLD);
                 }
             }
