@@ -2,7 +2,7 @@
 
 a Rust TUI remake of [madrix](https://alimad.itch.io/madrix)
 
-<img width="800" height="450" alt="image" src="https://cdn.alimad.co/f/static/2026-12-12_19-58-05-ezgif.com-video-to-gif-converter.gif" />
+<img width="800" height="450" alt="image" src="demo.gif" />
 
 madrix (released July 21, 2024) was originally a submission to [lame jam 41](https://itch.io/jam/lame-jam-41/rate/2841097) where the theme was `eggs`, and was also submitted to [Melon Jam 5](https://itch.io/jam/melonjam5/rate/2841097) with additions, the theme there was `flow`. Watch the host of lame jam (tor) review it [here](https://www.twitch.tv/videos/2204586719?t=01h10m10s)!
 
