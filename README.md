@@ -2,6 +2,8 @@
 
 a Rust TUI remake of [madrix](https://alimad.itch.io/madrix)
 
+<img width="800" height="450" alt="image" src="https://github.com/user-attachments/assets/867ee57d-ffa8-49cd-8e4e-b4fdeedff985" />
+
 madrix (released July 21, 2024) was originally a submission to [lame jam 41](https://itch.io/jam/lame-jam-41/rate/2841097) where the theme was `eggs`, and was also submitted to [Melon Jam 5](https://itch.io/jam/melonjam5/rate/2841097) with additions, the theme there was `flow`. Watch the host of lame jam (tor) review it [here](https://www.twitch.tv/videos/2204586719?t=01h10m10s)!
 
 ## the idea
@@ -48,5 +50,11 @@ cargo run
 ## contributing:
 
 `src/main.rs` and `Cargo.toml` are the only source files. make edits and open a pull request. if i dont merge it in a few days, just email me here: `ali@alimad.co`. `sketch.js` is actually the web game which this is a remake of :P
+
+## screenshots
+
+<img width="1366" height="768" alt="image" src="https://github.com/user-attachments/assets/709e5127-867d-41f2-9389-ad1ea9a8dbc2" />
+
+<img width="1366" height="768" alt="image" src="https://github.com/user-attachments/assets/48193e8d-6f82-4816-b754-826e447d0e87" />
 
 made with <3 by Muhammad Ali
