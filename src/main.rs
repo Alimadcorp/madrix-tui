@@ -9,6 +9,7 @@ use crossterm::{event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifie
 use ratatui::{
     DefaultTerminal, Frame, buffer::Buffer, layout::Rect, style::{Color, Modifier, Style}, widgets::Widget,
 };
+use spectrum_analyzer::{FrequencyLimit, samples_fft_to_spectrum, scaling::divide_by_N, windows::hann_window};
 // bring math and time utilities into scope
 use std::{collections::VecDeque, env, f64::consts::PI, fs::{self, File}, io::{self, BufReader, Write}, path::PathBuf, sync::{Arc, Mutex}, time::{Duration, Instant}};
 // import rodio for music
@@ -150,8 +151,12 @@ struct Game {
     mus_time: f64,
     mus_duration: f64,
     mus_volume: f32,
+    mus_sample_rate: u32,
+    mus_samples: Option<Arc<Mutex<VecDeque<f32>>>>,
     mus_stream: Option<rodio::MixerDeviceSink>,
     mus_sink: Option<Player>,
+    mus_bands: Vec<u64>, // array of music frequency bands
+    mus_visible: bool
 }
 
 impl Game {
@@ -209,8 +214,12 @@ impl Game {
             mus_time: 0.0,
             mus_duration: 0.0,
             mus_volume: 1.0,
+            mus_sample_rate: 0,
             mus_sink: None,
-            mus_stream: None
+            mus_stream: None,
+            mus_bands: Vec::new(),
+            mus_visible: false,
+            mus_samples: None
         };
         game.resize(w, h);
         game
@@ -335,21 +344,31 @@ impl Game {
 
     // music loader 
     fn play_music(&mut self, file: &str) -> Result<(), Box<dyn std::error::Error>> {
+        let w = self.w;
+        if let Some(old) = self.mus_sink.take() { old.stop(); } // stop any previous sinks
         let samples = Arc::new(Mutex::new(VecDeque::from(vec![0.0_f32; 2048]))); // create a deque of size 2048 filled with zeros
-        // create sink
-        let s = DeviceSinkBuilder::open_default_sink()?;
-        let sink = Player::connect_new(s.mixer());
-        self.mus_stream = Some(s);
+        // create sink and stream
+        if self.mus_stream.is_none() {
+            self.mus_stream = Some(DeviceSinkBuilder::open_default_sink()?);
+        }
+        let stream = self.mus_stream.as_ref().unwrap();
+        let sink = Player::connect_new(stream.mixer());
+        sink.set_volume(self.mus_volume);
+
         let f = BufReader::new(File::open(file)?);
         let d = Decoder::new(f)?;
-        let sample_rate = d.sample_rate().get();
+        self.mus_sample_rate = d.sample_rate().get();
+        self.mus_duration = d.total_duration().map_or(0.0, |dr| dr.as_secs_f64());
+        self.mus_samples = Some(Arc::clone(&samples));
+        self.mus_bands = vec![0; w];
         // tap into the stream
         let tapped = AudioTap::new(d, Arc::clone(&samples));
         // play the stream
         sink.append(tapped);
-        self.mus_duration = 0.0;
         self.mus_file = file.to_string();
+        self.mus_time = 0.0;
         self.mus_playing = true;
+        self.mus_visible = true;
         self.mus_sink = Some(sink);
         Ok(())
     }
@@ -362,6 +381,81 @@ impl Game {
         // alternating between left and right speaker
         // per second we pull (sample_rate * 2) samples 
         // AudioTap it, and then Sink it
+        if let Some(sink) = &self.mus_sink {
+            self.mus_time = sink.get_pos().as_secs_f64();
+            if sink.empty() {
+                self.mus_playing = false;
+                self.mus_bands.fill(0);
+                return;
+            }
+        } else {
+            return self.mus_bands.fill(0); // if sink not found, empty the bands
+        }
+        // decay bars
+        if !self.mus_playing {
+            let mut x = false;
+            for b in &mut self.mus_bands {
+                *b = b.saturating_sub(4);
+                if *b > 0 { x = true; }
+            }
+            if !x { self.mus_visible = false; }
+            return;
+        }
+
+        // take a snapshot of whats playin
+        let snap: Vec<f32> = if let Some(samples) = &self.mus_samples {
+            if let Ok(buf) = samples.try_lock() {
+                buf.iter().copied().collect()
+            } else { return; }
+        } else { return; };
+
+        self.mus_bands = self.mus_compute(&snap, self.mus_sample_rate).into_iter().map(|(_, val)| val).collect();
+    }
+
+    // waveform analyzer
+    fn mus_compute(&self, snap: &[f32], sample_rate: u32) -> Vec<(&'static str, u64)> {
+        let n: u32 = self.w as u32;
+        let min: f32 = 20.0; // frequency range
+        let max: f32 = 10000.0;
+        let r: f32 = (max / min).powf(1.0 / (n as f32));
+
+        let bands: Vec<(&str, f32, f32)> = (0..n)
+        .map(|i| {
+            let low = min * r.powi(i as i32);
+            let high = low * r;
+            ("", low, high)
+        })
+        .collect();
+        if snap.len() < 2048 {
+            return bands.iter().map(|(label, _, _)| (*label, 0)).collect();
+        }
+
+        let window = hann_window(&snap[snap.len() - 2048..]);
+        let Ok(spectrum) = samples_fft_to_spectrum(
+            &window,
+            sample_rate,
+            FrequencyLimit::Range(min.into(), max.into()),
+            Some(&divide_by_N),
+        ) else {
+            return bands.iter().map(|(label, _, _)| (*label, 0)).collect();
+        };
+
+        bands.iter().map(|&(label, low, high)| {
+            let mut sum = 0.0_f32;
+            let mut count = 0_u32;
+            for (freq, val) in spectrum.data() {
+                let f = freq.val();
+                if f >= low && f < high {
+                    sum += val.val();
+                    count += 1;
+                }
+            }
+            let avg = if count > 0 { sum / count as f32 } else { 0.0 };
+            let scaled = if avg > 1e-6 {
+                ((20.0 * avg.log10() + 70.0) * 1.4).clamp(0.0, 100.0) as u64
+            } else { 0 };
+            (label, scaled)
+        }).collect()
     }
 
     fn music(&mut self, play: bool) {
@@ -369,7 +463,10 @@ impl Game {
         if let Some(sink) = &mut self.mus_sink {
             if play {
                 sink.play();
+                self.mus_playing = true;
+                self.mus_visible = true;
             } else {
+                self.mus_playing = false;
                 sink.pause();
             }
         }
@@ -426,6 +523,8 @@ impl Game {
     // this is the main update() function
     // reinterpret of draw() from the p5js program
     fn update(&mut self, tfactor: f64) {
+        self.mus_update();
+
         // first of all, reduce brightness of all cells
         for cell in &mut self.trails {
             if cell.brightness > 0.0 {
@@ -590,6 +689,26 @@ impl Game {
                     if self.visible == 0 { self.visible = 2; }
                     else { self.visible = 3; } // if the outputs are out of screen, hide them
                     self.cursor_visible = false;
+                }
+            }
+
+            // rendering the music
+            if self.mus_playing {
+                let (h, w, sm) = (self.h.saturating_sub(1) as f64, self.w, (0.35 * tfactor).clamp(0.05, 0.85));
+                let s = (h * 1.0) / 100.0;
+                for i in 0..w {
+                    let (b1, b2) = (self.mus_bands.get(i).copied().unwrap_or(0) as f64, self.mus_bands.get(w - i - 1).copied().unwrap_or(0) as f64);
+                    let (p1, p2) = (self.raindrops[i].clamp(0.0, h), self.raindrops2[i].clamp(0.0, h));
+                    let (c1, c2) = (p1 + ((b1 * s).clamp(0.0, h) - p1) * sm, p2 + ((h - b2 * s).clamp(0.0, h) - p2) * sm);
+                    self.raindrops[i] = c1 - 2.0;
+                    self.raindrops2[i] = c2 + 1.0;
+                    let (y0, y1, y2, y3) = (p1.round() as usize, c1.round() as usize, p2.round() as usize, c2.round() as usize);
+                    for y in y0.min(y1)..=y0.max(y1) {
+                        self.trail_set(i, y, Self::crandom(&self.range, i, y, self.tick), fg, if y == y1 { (b1 as f32 / 10.0).max(1.0) } else { 0.9 });
+                    }
+                    for y in y2.min(y3)..=y2.max(y3) {
+                        self.trail_set(i, y, Self::crandom(&self.range, i, y, self.tick), fg, if y == y3 { (b2 as f32 / 10.0).max(1.0) } else { 0.9 });
+                    }
                 }
             }
         }
@@ -971,6 +1090,7 @@ impl Game {
         self.speeds2.resize_with(self.w, || self.sdev + fastrand::f64() * (1.0 - self.sdev));
         self.shields.resize(self.w, 255.0);
         self.intro_drops.resize(self.w, 0.0);
+        self.mus_bands.resize(self.w, 0);
         // trail migration
         let mut _trails = vec![
             TrailCell { ch: ' ', brightness: 0.0, color: Color::Rgb(0, 0, 0) }; 
