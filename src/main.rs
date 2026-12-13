@@ -10,9 +10,9 @@ use ratatui::{
     DefaultTerminal, Frame, buffer::Buffer, layout::Rect, style::{Color, Modifier, Style}, widgets::Widget,
 };
 // bring math and time utilities into scope
-use std::{collections::VecDeque, env, f64::consts::PI, fs, io::{self, Write}, path::PathBuf, sync::{Arc, Mutex}, time::{Duration, Instant}};
+use std::{collections::VecDeque, env, f64::consts::PI, fs::{self, File}, io::{self, BufReader, Write}, path::PathBuf, sync::{Arc, Mutex}, time::{Duration, Instant}};
 // import rodio for music
-use rodio::{Decoder, DeviceSinkBuilder, Player, Source};
+use rodio::{Decoder, DeviceSinkBuilder, DeviceSinkError, Player, Source};
 
 // good morning gng :3c
 
@@ -146,10 +146,11 @@ struct Game {
     
     // music related
     mus_playing: bool,
-    mus_file: bool,
+    mus_file: String,
     mus_time: f64,
     mus_duration: f64,
     mus_volume: f32,
+    mus_sink: Option<Player>,
 }
 
 impl Game {
@@ -201,7 +202,13 @@ impl Game {
             intro_elapsed: 0.0,
             intro_drops: Vec::new(),
             done1: false,
-            done2: false
+            done2: false,
+            mus_playing: false,
+            mus_file: "".to_string(),
+            mus_time: 0.0,
+            mus_duration: 0.0,
+            mus_volume: 100.0,
+            mus_sink: None
         };
         game.resize(w, h);
         game
@@ -325,7 +332,22 @@ impl Game {
     }
 
     // music loader 
-    fn play_music(&mut self, file: &str) -> io::Result<()> {
+    fn play_music(&mut self, file: &str) -> Result<(), Box<dyn std::error::Error>> {
+        let samples = Arc::new(Mutex::new(VecDeque::from(vec![0.0_f32; 2048]))); // create a deque of size 2048 filled with zeros
+        // create sink
+        let _stream = DeviceSinkBuilder::open_default_sink()?;
+        let sink = Player::connect_new(_stream.mixer());
+        let f = BufReader::new(File::open(file)?);
+        let d = Decoder::new(f)?;
+        let sample_rate = d.sample_rate().get();
+        // tap into the stream
+        let tapped = AudioTap::new(d, Arc::clone(&samples));
+        // play the stream
+        sink.append(tapped);
+        self.mus_duration = 0.0;
+        self.mus_file = file.to_string();
+        self.mus_playing = true;
+        self.mus_sink = Some(sink);
         Ok(())
     }
 
@@ -340,16 +362,22 @@ impl Game {
     }
 
     fn music(&mut self, play: bool) {
-        if play {
-            // continue playing
-        } else {
-            // pause
+        self.mus_playing = play;
+        if let Some(sink) = &mut self.mus_sink {
+            if play {
+                sink.play();
+            } else {
+                sink.pause();
+            }
         }
     }
 
     fn vol(&mut self, volume: u8) {
         let v = (volume as f32) / 100.0;
         self.mus_volume = v * v;
+        if let Some(sink) = &mut self.mus_sink {
+            sink.set_volume(v);
+        }
     }
 
     // main loop
@@ -1069,6 +1097,37 @@ impl<S> AudioTap<S> where S: Source<Item = f32> {
             acc: 0.0
         }
     }
+}
+
+// code of the audiotap
+impl<S> Iterator for AudioTap<S> where S: Source<Item = f32> {
+    type Item = f32; // uhh
+    fn next(&mut self) -> Option<Self::Item> {
+        let raw = self.decoder.next()?; // pull one sample from the audo
+        self.acc += raw; // add it to the accumulator
+        self.i_channel += 1; // increment channel index
+        if self.i_channel >= self.channels { // once sample (samples in case of stereo) have been collected, calculate mono and reset accumulator 
+            let mono = self.acc / (self.channels as f32);
+            self.acc = 0.0;
+            self.i_channel = 0;
+            // try and change the samples
+            if let Ok(mut buf) = self.samples.try_lock() {
+                if buf.len() >= 2048 {
+                    buf.pop_front(); // remove oldest samples
+                }
+                buf.push_back(mono); // append the newest sample
+            }
+        }
+        Some(raw)
+    }
+}
+
+// rodio wrappers for forwardign stream metadata
+impl<S> Source for AudioTap<S> where S: Source<Item = f32> {
+    fn current_span_len(&self) -> Option<usize> { self.decoder.current_span_len() }
+    fn channels(&self) -> rodio::ChannelCount { self.decoder.channels() }
+    fn sample_rate(&self) -> rodio::SampleRate { self.decoder.sample_rate() }
+    fn total_duration(&self) -> Option<Duration> { self.decoder.total_duration() }
 }
 
 fn main() -> io::Result<()> {
