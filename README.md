@@ -47,6 +47,7 @@ here is a list of commands you can type inside the tui:
 | play <filename>   | plays a music file                                  |
 | pause             | pauses the loaded music and switches to matrix mode |
 | vol <0..100>      | changes music volume                                |
+| mode              | changes music visualizer mode                       |
 | exit              | exits the app                                       |
 
 ## building manually

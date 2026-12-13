@@ -1137,6 +1137,10 @@ impl Game {
                 self.music(true);
                 "".to_string()
             }
+            "mode" => {
+                self.mus_mode = !self.mus_mode;
+                "".to_string()
+            }
             "vol" => match param.parse::<u8>() {
                 Ok(i) => {
                     if i <= 100 {
