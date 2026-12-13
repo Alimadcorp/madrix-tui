@@ -12,7 +12,7 @@ use ratatui::{
 // bring math and time utilities into scope
 use std::{collections::VecDeque, env, f64::consts::PI, fs::{self, File}, io::{self, BufReader, Write}, path::PathBuf, sync::{Arc, Mutex}, time::{Duration, Instant}};
 // import rodio for music
-use rodio::{Decoder, DeviceSinkBuilder, DeviceSinkError, Player, Source};
+use rodio::{Decoder, DeviceSinkBuilder, Player, Source};
 
 // good morning gng :3c
 
@@ -150,6 +150,7 @@ struct Game {
     mus_time: f64,
     mus_duration: f64,
     mus_volume: f32,
+    mus_stream: Option<rodio::MixerDeviceSink>,
     mus_sink: Option<Player>,
 }
 
@@ -207,8 +208,9 @@ impl Game {
             mus_file: "".to_string(),
             mus_time: 0.0,
             mus_duration: 0.0,
-            mus_volume: 100.0,
-            mus_sink: None
+            mus_volume: 1.0,
+            mus_sink: None,
+            mus_stream: None
         };
         game.resize(w, h);
         game
@@ -335,8 +337,9 @@ impl Game {
     fn play_music(&mut self, file: &str) -> Result<(), Box<dyn std::error::Error>> {
         let samples = Arc::new(Mutex::new(VecDeque::from(vec![0.0_f32; 2048]))); // create a deque of size 2048 filled with zeros
         // create sink
-        let _stream = DeviceSinkBuilder::open_default_sink()?;
-        let sink = Player::connect_new(_stream.mixer());
+        let s = DeviceSinkBuilder::open_default_sink()?;
+        let sink = Player::connect_new(s.mixer());
+        self.mus_stream = Some(s);
         let f = BufReader::new(File::open(file)?);
         let d = Decoder::new(f)?;
         let sample_rate = d.sample_rate().get();
@@ -376,7 +379,7 @@ impl Game {
         let v = (volume as f32) / 100.0;
         self.mus_volume = v * v;
         if let Some(sink) = &mut self.mus_sink {
-            sink.set_volume(v);
+            sink.set_volume(self.mus_volume);
         }
     }
 
@@ -937,8 +940,8 @@ impl Game {
             }
             "vol" => match param.parse::<u8>() {
                 Ok(i) => {
-                    if i >= 0 && i <= 100 {
-                        self.set_vol(i);
+                    if i <= 100 {
+                        self.vol(i);
                         "".to_string()
                     } else {
                         "Enter a number between 0 and 100".to_string()
@@ -1130,7 +1133,23 @@ impl<S> Source for AudioTap<S> where S: Source<Item = f32> {
     fn total_duration(&self) -> Option<Duration> { self.decoder.total_duration() }
 }
 
+// prevent standard error output
+fn silence_stderr() {
+    #[cfg(unix)]
+    if let Ok(f) = std::fs::OpenOptions::new().write(true).open("/dev/null") {
+        extern "C" { fn dup2(old: i32, new: i32) -> i32; }
+        unsafe { dup2(std::os::unix::io::AsRawFd::as_raw_fd(&f), 2); }
+    }
+    #[cfg(windows)]
+    if let Ok(f) = std::fs::OpenOptions::new().write(true).open("NUL") {
+        extern "system" { fn SetStdHandle(id: u32, h: *mut std::ffi::c_void) -> i32; }
+        unsafe { SetStdHandle(0xFFFF_FFF4, std::os::windows::io::AsRawHandle::as_raw_handle(&f)); }
+        std::mem::forget(f);
+    }
+}
+
 fn main() -> io::Result<()> {
+    silence_stderr();
     ratatui::run(|terminal| {
         let size = terminal.size()?;
         let mut game = Game::new(size.width as usize, size.height as usize);
