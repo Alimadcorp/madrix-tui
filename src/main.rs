@@ -305,6 +305,19 @@ impl Game {
         });
     }
 
+    // music loader 
+    fn play_music(&mut self, file: &str) -> io::Result<()> {
+        Ok(())
+    }
+
+    fn music(&mut self, play: bool) {
+        if play {
+            // continue playing
+        } else {
+            // pause
+        }
+    }
+
     // main loop
     fn run(&mut self, terminal: &mut DefaultTerminal) -> io::Result<()> {
         // this is the uh main run function
@@ -842,9 +855,23 @@ impl Game {
             "fade" => match param.parse::<u8>() {
                 Ok(o) => {
                     self.fade_rate = (o as f32 / 255.0).max(0.01);
-                    format!("Fade rate changed.")
+                    "Fade rate changed.".to_string()
                 }
                 Err(_) => "Invalid fade (enter value 0-255)".to_string()
+            }
+            "music" => match self.play_music(param) {
+                Ok(()) => {
+                    format!("Playing {}", param.to_string())
+                }
+                Err(_) => "Failed to load music file".to_string()
+            }
+            "pause" => {
+                self.music(false);
+                "Paused".to_string()
+            }
+            "continue" => {
+                self.music(true);
+                "".to_string()
             }
             _ => format!("Unknown command: {}", command)
         };
