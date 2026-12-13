@@ -414,18 +414,18 @@ impl Game {
 
     // waveform analyzer
     fn mus_compute(&self, snap: &[f32], sample_rate: u32) -> Vec<(&'static str, u64)> {
-        let n: u32 = self.w as u32;
-        let min: f32 = 20.0; // frequency range
+        let n: u32 = self.w.max(1) as u32;
+        let min: f32 = 20.0;
         let max: f32 = 10000.0;
         let r: f32 = (max / min).powf(1.0 / (n as f32));
 
         let bands: Vec<(&str, f32, f32)> = (0..n)
-        .map(|i| {
-            let low = min * r.powi(i as i32);
-            let high = low * r;
-            ("", low, high)
-        })
-        .collect();
+            .map(|i| {
+                let low = min * r.powi(i as i32);
+                ("", low, low * r)
+            })
+            .collect();
+
         if snap.len() < 2048 {
             return bands.iter().map(|(label, _, _)| (*label, 0)).collect();
         }
@@ -440,22 +440,49 @@ impl Game {
             return bands.iter().map(|(label, _, _)| (*label, 0)).collect();
         };
 
-        bands.iter().map(|&(label, low, high)| {
-            let mut sum = 0.0_f32;
-            let mut count = 0_u32;
-            for (freq, val) in spectrum.data() {
-                let f = freq.val();
-                if f >= low && f < high {
-                    sum += val.val();
-                    count += 1;
+        let mut vals: Vec<u64> = bands
+            .iter()
+            .map(|&(_, low, high)| {
+                let mut sum = 0.0_f32;
+                let mut count = 0_u32;
+                for (freq, val) in spectrum.data() {
+                    let f = freq.val();
+                    if f >= low && f < high {
+                        sum += val.val();
+                        count += 1;
+                    }
                 }
+                let avg = if count > 0 { sum / count as f32 } else { 0.0 };
+                if avg > 1e-6 {
+                    ((20.0 * avg.log10() + 70.0) * 1.4).clamp(0.0, 100.0) as u64
+                } else {
+                    0
+                }
+            })
+            .collect();
+
+        // interpolation for zero values
+        let mut i = 0;
+        while i < vals.len() {
+            if vals[i] == 0 {
+                let start = i;
+                while i < vals.len() && vals[i] == 0 {
+                    i += 1;
+                }
+                if start > 0 && i < vals.len() {
+                    let (v0, v1) = (vals[start - 1] as f64, vals[i] as f64);
+                    let span = (i - start + 1) as f64;
+                    for (k, slot) in vals[start..i].iter_mut().enumerate() {
+                        let t = (k + 1) as f64 / span;
+                        *slot = (v0 + (v1 - v0) * t).round() as u64;
+                    }
+                }
+            } else {
+                i += 1;
             }
-            let avg = if count > 0 { sum / count as f32 } else { 0.0 };
-            let scaled = if avg > 1e-6 {
-                ((20.0 * avg.log10() + 70.0) * 1.4).clamp(0.0, 100.0) as u64
-            } else { 0 };
-            (label, scaled)
-        }).collect()
+        }
+
+        bands.iter().zip(vals).map(|((label, _, _), v)| (*label, v)).collect()
     }
 
     fn music(&mut self, play: bool) {
@@ -598,48 +625,69 @@ impl Game {
                 }
             }
         } else if self.layer == 1 || self.visible < 3 {
-            if self.visible == 0 || self.visible == 2 {
-                let mut found: bool = false;
-                // update all raindrops
-                // impl of drawFallingCharacters form p5js
-                for i in 0..self.w {
-                    // add velocity to position
-                    self.raindrops[i] += self.speeds[i] * self.speed * tfactor;
-                    self.raindrops2[i] += self.speeds2[i] * self.speed * tfactor;
 
-                    if i > self.command.len() {
-                        if self.raindrops[i] > (self.h + 2) as f64 {
-                            if self.layer == 1 {
-                                // move back to start if its reached the bottom edge
-                                self.raindrops[i] = 0.0;
-                            }
-                            found = true;
-                        }
-                        if self.raindrops2[i] > (self.h + 2) as f64 {
-                            if self.layer == 1 {
-                                // move back to start if its reached the bottom edge aaaaaaaaaaaa
-                                self.raindrops2[i] = 0.0;
-                            }
-                            found = true;
-                        }
+            // rendering the music
+            if self.mus_playing && self.layer == 1 {
+                let (h, w, sm) = (self.h.saturating_sub(1) as f64, self.w, (0.35 * tfactor).clamp(0.05, 0.85));
+                let s = (h * 1.0) / 100.0;
+                for i in 0..w {
+                    let (b1, b2) = (self.mus_bands.get(i).copied().unwrap_or(0) as f64, self.mus_bands.get((w - i - 1).max(1)).copied().unwrap_or(0) as f64);
+                    let (p1, p2) = (self.raindrops[i].clamp(0.0, h), self.raindrops2[i].clamp(0.0, h));
+                    let (c1, c2) = (p1 + ((b1 * s).clamp(0.0, h) - p1) * sm, p2 + ((h - b2 * s).clamp(0.0, h) - p2) * sm);
+                    self.raindrops[i] = c1 - 2.0;
+                    self.raindrops2[i] = c2 + 1.0;
+                    let (y0, y1, y2, y3) = (p1.round() as usize, c1.round() as usize, p2.round() as usize, c2.round() as usize);
+                    for y in y0.min(y1)..=y0.max(y1) {
+                        self.trail_set(i, y, Self::crandom(&self.range, i, y, self.tick), fg, if y == y1 { 1.0 } else { 0.9 });
                     }
-
-                    // drawing the raindrops
-                    if self.raindrops[i] >= 0.0 {
-                        found = true;
-                        let ch1 = Self::crandom(&self.range, i, self.raindrops[i] as usize, self.tick);
-                        self.trail_set(i, self.raindrops[i] as usize, ch1, fg, 1.0);
-                    }
-                    if self.raindrops2[i] >= 0.0 {
-                        found = true;
-                        let ch1 = Self::crandom(&self.range, i, self.raindrops2[i] as usize, self.tick);
-                        self.trail_set(i, self.raindrops2[i] as usize, ch1, fg, 1.0);
+                    for y in y2.min(y3)..=y2.max(y3) {
+                        self.trail_set(i, y, Self::crandom(&self.range, i, y, self.tick), fg, if y == y3 { 1.0 } else { 0.9 });
                     }
                 }
-                if !found && self.layer == 2 { 
-                    if self.visible == 0 { self.visible = 1; } 
-                    else { self.visible = 3; }
-                } // when all of the raindrops are out, stop rendering them
+            } else {
+                if self.visible == 0 || self.visible == 2 {
+                    let mut found: bool = false;
+                    // update all raindrops
+                    // impl of drawFallingCharacters form p5js
+                    for i in 0..self.w {
+                        // add velocity to position
+                        self.raindrops[i] += self.speeds[i] * self.speed * tfactor;
+                        self.raindrops2[i] += self.speeds2[i] * self.speed * tfactor;
+
+                        if i > self.command.len() {
+                            if self.raindrops[i] > (self.h + 2) as f64 {
+                                if self.layer == 1 {
+                                    // move back to start if its reached the bottom edge
+                                    self.raindrops[i] = 0.0;
+                                }
+                                found = true;
+                            }
+                            if self.raindrops2[i] > (self.h + 2) as f64 {
+                                if self.layer == 1 {
+                                    // move back to start if its reached the bottom edge aaaaaaaaaaaa
+                                    self.raindrops2[i] = 0.0;
+                                }
+                                found = true;
+                            }
+                        }
+
+                        // drawing the raindrops
+                        if self.raindrops[i] >= 0.0 {
+                            found = true;
+                            let ch1 = Self::crandom(&self.range, i, self.raindrops[i] as usize, self.tick);
+                            self.trail_set(i, self.raindrops[i] as usize, ch1, fg, 1.0);
+                        }
+                        if self.raindrops2[i] >= 0.0 {
+                            found = true;
+                            let ch1 = Self::crandom(&self.range, i, self.raindrops2[i] as usize, self.tick);
+                            self.trail_set(i, self.raindrops2[i] as usize, ch1, fg, 1.0);
+                        }
+                    }
+                    if !found && self.layer == 2 { 
+                        if self.visible == 0 { self.visible = 1; } 
+                        else { self.visible = 3; }
+                    } // when all of the raindrops are out, stop rendering them
+                }
             }
 
             if self.visible < 2 {
@@ -689,26 +737,6 @@ impl Game {
                     if self.visible == 0 { self.visible = 2; }
                     else { self.visible = 3; } // if the outputs are out of screen, hide them
                     self.cursor_visible = false;
-                }
-            }
-
-            // rendering the music
-            if self.mus_playing {
-                let (h, w, sm) = (self.h.saturating_sub(1) as f64, self.w, (0.35 * tfactor).clamp(0.05, 0.85));
-                let s = (h * 1.0) / 100.0;
-                for i in 0..w {
-                    let (b1, b2) = (self.mus_bands.get(i).copied().unwrap_or(0) as f64, self.mus_bands.get(w - i - 1).copied().unwrap_or(0) as f64);
-                    let (p1, p2) = (self.raindrops[i].clamp(0.0, h), self.raindrops2[i].clamp(0.0, h));
-                    let (c1, c2) = (p1 + ((b1 * s).clamp(0.0, h) - p1) * sm, p2 + ((h - b2 * s).clamp(0.0, h) - p2) * sm);
-                    self.raindrops[i] = c1 - 2.0;
-                    self.raindrops2[i] = c2 + 1.0;
-                    let (y0, y1, y2, y3) = (p1.round() as usize, c1.round() as usize, p2.round() as usize, c2.round() as usize);
-                    for y in y0.min(y1)..=y0.max(y1) {
-                        self.trail_set(i, y, Self::crandom(&self.range, i, y, self.tick), fg, if y == y1 { (b1 as f32 / 10.0).max(1.0) } else { 0.9 });
-                    }
-                    for y in y2.min(y3)..=y2.max(y3) {
-                        self.trail_set(i, y, Self::crandom(&self.range, i, y, self.tick), fg, if y == y3 { (b2 as f32 / 10.0).max(1.0) } else { 0.9 });
-                    }
                 }
             }
         }
@@ -1124,7 +1152,7 @@ impl Widget for &Game {
                 let cell = &mut buf[(x as u16, y as u16)];
                 // if brightness is 1, draw a bold white character
                 if t.brightness >= 1.0 && t.ch != ' ' {
-                    let head_col = if t.brightness > 1.3 { Color::White } else { t.color };
+                    let head_col = if t.brightness >= 1.0 { Color::White } else { t.color };
                     cell.set_char(t.ch).set_style(Style::reset().fg(head_col).bg(bg).add_modifier(Modifier::BOLD));
                 } else if t.brightness > 0.05 && t.ch != ' ' {
                     // otherwise draw a dimmed character
