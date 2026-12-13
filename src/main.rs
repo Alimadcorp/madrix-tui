@@ -130,7 +130,14 @@ struct Game {
     intro_elapsed: f64,
     intro_drops: Vec<f64>,
     done1: bool,
-    done2: bool
+    done2: bool,
+    
+    // music related
+    mus_playing: bool,
+    mus_file: bool,
+    mus_time: f64,
+    mus_duration: f64,
+    mus_volume: u8,
 }
 
 impl Game {
@@ -872,6 +879,17 @@ impl Game {
             "continue" => {
                 self.music(true);
                 "".to_string()
+            }
+            "vol" => match param.parse::<u8>() {
+                Ok(i) => {
+                    if i >= 0 && i <= 100 {
+                        self.mus_volume = i;
+                        "".to_string()
+                    } else {
+                        "Enter a number between 0 and 100".to_string()
+                    }
+                }
+                Err(_) => "Enter a valid number".to_string()
             }
             _ => format!("Unknown command: {}", command)
         };

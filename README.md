@@ -46,6 +46,7 @@ here is a list of commands you can type inside the tui:
 | fade <Number>     | changes the rate at which trails fade away          |
 | play <filename>   | plays a music file                                  |
 | pause             | pauses the loaded music and switches to matrix mode |
+| vol <0..100>      | changes music volume                                |
 | exit              | exits the app                                       |
 
 ## building manually
