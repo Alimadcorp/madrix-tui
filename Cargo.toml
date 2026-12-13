@@ -1,13 +1,14 @@
 [package]
 name = "madrix"
 description = "a terminal game where you have to type characters before they touch the bottom edge of the screen"
-version = "1.0.2"
+version = "1.0.3"
 edition = "2021"
 license = "GPL-3.0-only"
 authors = ["Ali <ali@alimad.co>"]
 readme = "README.md"
 repository = "https://github.com/Alimadcorp/madrix-tui"
 keywords = ["gamedev", "tui", "graphics", "game"]
+exclude = ["demo.gif", "*.mp3", "*.js"]
 categories = ["games"]
 
 [dependencies]
