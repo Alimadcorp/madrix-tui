@@ -10,7 +10,9 @@ use ratatui::{
     DefaultTerminal, Frame, buffer::Buffer, layout::Rect, style::{Color, Modifier, Style}, widgets::Widget,
 };
 // bring math and time utilities into scope
-use std::{env, f64::consts::PI, fs, io::{self, Write}, path::PathBuf, time::{Duration, Instant}};
+use std::{collections::VecDeque, env, f64::consts::PI, fs, io::{self, Write}, path::PathBuf, sync::{Arc, Mutex}, time::{Duration, Instant}};
+// import rodio for music
+use rodio::{Decoder, DeviceSinkBuilder, Player, Source};
 
 // good morning gng :3c
 
@@ -65,6 +67,16 @@ struct PropChar {
     x: usize,
     y: f64,
     ch: char
+}
+
+// incoming audio
+struct AudioTap<S> {
+    decoder: S,
+    samples: Arc<Mutex<VecDeque<f32>>>, // an exclusive, shared vector deque of floats
+    channels: u16, // channels, either 1 (mono) or 2 (stereo)
+    // in case of 2 channesl, we read samples in alternating order
+    i_channel: u16, // which channel is the current sample of
+    acc: f32 // accumulator to sum up both channels in case of mono
 }
 
 // storing the game state
@@ -137,7 +149,7 @@ struct Game {
     mus_file: bool,
     mus_time: f64,
     mus_duration: f64,
-    mus_volume: u8,
+    mus_volume: f32,
 }
 
 impl Game {
@@ -317,12 +329,27 @@ impl Game {
         Ok(())
     }
 
+    // music player 
+    fn mus_update(&mut self) {
+        // every frame, we BufRead the file on disk,
+        // decode it into PCM (a stream of floats, -1.0 to 1.0),
+        // these floats are called samples, and are..
+        // alternating between left and right speaker
+        // per second we pull (sample_rate * 2) samples 
+        // AudioTap it, and then Sink it
+    }
+
     fn music(&mut self, play: bool) {
         if play {
             // continue playing
         } else {
             // pause
         }
+    }
+
+    fn vol(&mut self, volume: u8) {
+        let v = (volume as f32) / 100.0;
+        self.mus_volume = v * v;
     }
 
     // main loop
@@ -883,7 +910,7 @@ impl Game {
             "vol" => match param.parse::<u8>() {
                 Ok(i) => {
                     if i >= 0 && i <= 100 {
-                        self.mus_volume = i;
+                        self.set_vol(i);
                         "".to_string()
                     } else {
                         "Enter a number between 0 and 100".to_string()
@@ -1026,6 +1053,20 @@ impl Widget for &Game {
                     buf[(x, y)].set_char(c).set_fg(Color::White).set_bg(bg).set_style(BOLD);
                 }
             }
+        }
+    }
+}
+
+// AudioTap constructor
+impl<S> AudioTap<S> where S: Source<Item = f32> {
+    fn new(decoder: S, samples: Arc<Mutex<VecDeque<f32>>>) -> Self {
+        let channels = decoder.channels().get(); // read audio file channels
+        Self { // return a Self
+            decoder,
+            samples,
+            channels,
+            i_channel: 0,
+            acc: 0.0
         }
     }
 }
