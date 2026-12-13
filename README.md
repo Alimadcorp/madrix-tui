@@ -18,6 +18,9 @@ since the submission to Melon Jam 5, here are the few additions im planning to m
 - the game no longer hurts your eyes (probably)
 - have a better score window, and a high score storage
 
+## re-ship additions
+- added a new command `song <filename>` that loads a music file on demand, and plays it with an fft visualizer!
+
 ## installation
 
 ```sh
@@ -26,7 +29,24 @@ cargo install madrix
 
 make sure to have cargo in your PATH, then run `madrix` in the terminal to play.
 
-[releases](https://github.com/Alimadcorp/madrix-tui/releases/latest)
+[view releases here](https://github.com/Alimadcorp/madrix-tui/releases/latest)
+
+## commands
+here is a list of commands you can type inside the tui:
+| play              | launches the game                                   |
+|-------------------|------------------------------------------------------|
+| score             | view last score                                     |
+| speed             | change speed of falling characters in matrix mode   |
+| setarr            | change set of falling characters in matrix mode     |
+| playchars         | change set of falling characters in play mode       |
+| reset             | reset the manually defined character sets           |
+| clear             | clear the screen once                               |
+| color <R>,<G>,<B> | changes the text color                              |
+| bg <R>,<G>,<B>    | changes the background color                        |
+| fade <Number>     | changes the rate at which trails fade away          |
+| play <filename>   | plays a music file                                  |
+| pause             | pauses the loaded music and switches to matrix mode |
+| exit              | exits the app                                       |
 
 ## building manually
 
