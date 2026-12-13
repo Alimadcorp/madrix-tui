@@ -73,7 +73,7 @@ struct PropChar {
 // incoming audio
 struct AudioTap<S> {
     decoder: S,
-    samples: Arc<Mutex<VecDeque<f32>>>, // an exclusive, shared vector deque of floats
+    samples: Arc<Mutex<(VecDeque<f32>, VecDeque<f32>)>>, // an exclusive, shared vector deque of floats
     channels: u16, // channels, either 1 (mono) or 2 (stereo)
     // in case of 2 channesl, we read samples in alternating order
     i_channel: u16, // which channel is the current sample of
@@ -152,11 +152,15 @@ struct Game {
     mus_duration: f64,
     mus_volume: f32,
     mus_sample_rate: u32,
-    mus_samples: Option<Arc<Mutex<VecDeque<f32>>>>,
+    mus_samples: Option<Arc<Mutex<(VecDeque<f32>, VecDeque<f32>)>>>,
+    mus_bands: Vec<u64>, // left
+    mus_bands2: Vec<u64>, // right
     mus_stream: Option<rodio::MixerDeviceSink>,
     mus_sink: Option<Player>,
-    mus_bands: Vec<u64>, // array of music frequency bands
-    mus_visible: bool
+    mus_visible: bool,
+    mus_mode: bool,
+    mus_rad_l: Vec<f64>, // radii for circles
+    mus_rad_r: Vec<f64>,
 }
 
 impl Game {
@@ -218,8 +222,12 @@ impl Game {
             mus_sink: None,
             mus_stream: None,
             mus_bands: Vec::new(),
+            mus_bands2: Vec::new(),
             mus_visible: false,
-            mus_samples: None
+            mus_samples: None,
+            mus_mode: false,
+            mus_rad_l: Vec::new(),
+            mus_rad_r: Vec::new(),
         };
         game.resize(w, h);
         game
@@ -346,7 +354,10 @@ impl Game {
     fn play_music(&mut self, file: &str) -> Result<(), Box<dyn std::error::Error>> {
         let w = self.w;
         if let Some(old) = self.mus_sink.take() { old.stop(); } // stop any previous sinks
-        let samples = Arc::new(Mutex::new(VecDeque::from(vec![0.0_f32; 2048]))); // create a deque of size 2048 filled with zeros
+        let samples = Arc::new(Mutex::new((
+            VecDeque::from(vec![0.0_f32; 2048]),
+            VecDeque::from(vec![0.0_f32; 2048]),
+        )));
         // create sink and stream
         if self.mus_stream.is_none() {
             self.mus_stream = Some(DeviceSinkBuilder::open_default_sink()?);
@@ -360,6 +371,8 @@ impl Game {
         self.mus_sample_rate = d.sample_rate().get();
         self.mus_duration = d.total_duration().map_or(0.0, |dr| dr.as_secs_f64());
         self.mus_samples = Some(Arc::clone(&samples));
+        self.mus_bands = vec![0; w];
+        self.mus_bands2 = vec![0; w];
         self.mus_bands = vec![0; w];
         // tap into the stream
         let tapped = AudioTap::new(d, Arc::clone(&samples));
@@ -386,30 +399,33 @@ impl Game {
             if sink.empty() {
                 self.mus_playing = false;
                 self.mus_bands.fill(0);
+                self.mus_bands2.fill(0);
                 return;
             }
         } else {
-            return self.mus_bands.fill(0); // if sink not found, empty the bands
-        }
-        // decay bars
-        if !self.mus_playing {
-            let mut x = false;
-            for b in &mut self.mus_bands {
-                *b = b.saturating_sub(4);
-                if *b > 0 { x = true; }
-            }
-            if !x { self.mus_visible = false; }
+            self.mus_bands.fill(0);
+            self.mus_bands2.fill(0);
             return;
         }
 
-        // take a snapshot of whats playin
-        let snap: Vec<f32> = if let Some(samples) = &self.mus_samples {
+        if !self.mus_playing {
+            let mut active = false;
+            for b in self.mus_bands.iter_mut().chain(self.mus_bands2.iter_mut()) {
+                *b = b.saturating_sub(4);
+                if *b > 0 { active = true; }
+            }
+            if !active { self.mus_visible = false; }
+            return;
+        }
+
+        let (snap_l, snap_r): (Vec<f32>, Vec<f32>) = if let Some(samples) = &self.mus_samples {
             if let Ok(buf) = samples.try_lock() {
-                buf.iter().copied().collect()
+                (buf.0.iter().copied().collect(), buf.1.iter().copied().collect())
             } else { return; }
         } else { return; };
 
-        self.mus_bands = self.mus_compute(&snap, self.mus_sample_rate).into_iter().map(|(_, val)| val).collect();
+        self.mus_bands = self.mus_compute(&snap_l, self.mus_sample_rate).into_iter().map(|(_, v)| v).collect();
+        self.mus_bands2 = self.mus_compute(&snap_r, self.mus_sample_rate).into_iter().map(|(_, v)| v).collect();
     }
 
     // waveform analyzer
@@ -625,23 +641,53 @@ impl Game {
                 }
             }
         } else if self.layer == 1 || self.visible < 3 {
-
             // rendering the music
             if self.mus_playing && self.layer == 1 {
-                let (h, w, sm) = (self.h.saturating_sub(1) as f64, self.w, (0.35 * tfactor).clamp(0.05, 0.85));
-                let s = (h * 1.0) / 100.0;
-                for i in 0..w {
-                    let (b1, b2) = (self.mus_bands.get(i).copied().unwrap_or(0) as f64, self.mus_bands.get((w - i - 1).max(1)).copied().unwrap_or(0) as f64);
-                    let (p1, p2) = (self.raindrops[i].clamp(0.0, h), self.raindrops2[i].clamp(0.0, h));
-                    let (c1, c2) = (p1 + ((b1 * s).clamp(0.0, h) - p1) * sm, p2 + ((h - b2 * s).clamp(0.0, h) - p2) * sm);
-                    self.raindrops[i] = c1 - 2.0;
-                    self.raindrops2[i] = c2 + 1.0;
-                    let (y0, y1, y2, y3) = (p1.round() as usize, c1.round() as usize, p2.round() as usize, c2.round() as usize);
-                    for y in y0.min(y1)..=y0.max(y1) {
-                        self.trail_set(i, y, Self::crandom(&self.range, i, y, self.tick), fg, if y == y1 { 1.0 } else { 0.9 });
+                    let (h, w, sm) = (self.h.saturating_sub(1) as f64, self.w, (0.35 * tfactor).clamp(0.05, 0.85));
+                if !self.mus_mode {
+                    let s = (h * 0.9) / 100.0;
+                    for i in 0..w {
+                        let b1 = self.mus_bands.get(i.max(1)).copied().unwrap_or(0) as f64;
+                        let b2 = self.mus_bands2.get((w - i - 1).max(1)).copied().unwrap_or(0) as f64;
+
+                        let (p1, p2) = (self.raindrops[i].clamp(0.0, h), self.raindrops2[i].clamp(0.0, h));
+                        let (c1, c2) = (p1 + ((b1 * s).clamp(0.0, h) - p1) * sm, p2 + ((h - b2 * s).clamp(0.0, h) - p2) * sm);
+                        self.raindrops[i] = c1;
+                        self.raindrops2[i] = c2;
+
+                        let (y0, y1, y2, y3) = (p1.round() as usize, c1.round() as usize, p2.round() as usize, c2.round() as usize);
+                        for y in y0.min(y1)..=y0.max(y1) {
+                            self.trail_set(i, y, Self::crandom(&self.range, i, y, self.tick), fg, if y == y1 { 1.0 } else { 0.9 });
+                        }
+                        for y in y2.min(y3)..=y2.max(y3) {
+                            self.trail_set(i, y, Self::crandom(&self.range, i, y, self.tick), fg, if y == y3 { 1.0 } else { 0.9 });
+                        }
                     }
-                    for y in y2.min(y3)..=y2.max(y3) {
-                        self.trail_set(i, y, Self::crandom(&self.range, i, y, self.tick), fg, if y == y3 { 1.0 } else { 0.9 });
+                } else {
+                    let cy = h * 0.5;
+                    let (cx_l, cx_r) = ((w as f64) * 0.25, (w as f64) * 0.75);
+                    let base_r = 0.0; //(h * 0.14).min((w as f64) * 0.06);
+                    let max_spike = h * 0.5;
+                    let n = w.max(1);
+
+                    for i in 0..n {
+                        let sym_i = (if i < n / 2 { i * 2 } else { (n - 1 - i) * 2 }).max(1);
+                        self.mus_rad_l[i] = curr_l;
+                        self.mus_rad_r[i] = curr_r;
+                        let ang_l = (i as f64 / n as f64) * PI * 2.0;
+                        let ang_r = PI - (i as f64 / n as f64) * PI * 2.0;
+                        let (xl, yl) = ((cx_l + ang_l.cos() * curr_l * 2.0).round() as isize, (cy + ang_l.sin() * curr_l).round() as isize);
+                        if xl >= 0 && yl >= 0 && (xl as usize) < w && (yl as usize) < self.h {
+                            let (ux, uy) = (xl as usize, yl as usize);
+                            self.raindrops[ux] = uy as f64;
+                            self.trail_set(ux, uy, Self::crandom(&self.range, ux, uy, self.tick), fg, (b_l as f32 / 45.0).max(1.0));
+                        }
+                        let (xr, yr) = ((cx_r + ang_r.cos() * curr_r * 2.0).round() as isize, (cy + ang_r.sin() * curr_r).round() as isize);
+                        if xr >= 0 && yr >= 0 && (xr as usize) < w && (yr as usize) < self.h {
+                            let (ux, uy) = (xr as usize, yr as usize);
+                            self.raindrops2[ux] = uy as f64;
+                            self.trail_set(ux, uy, Self::crandom(&self.range, ux, uy, self.tick), fg, (b_r as f32 / 45.0).max(1.0));
+                        }
                     }
                 }
             } else {
@@ -1119,6 +1165,8 @@ impl Game {
         self.shields.resize(self.w, 255.0);
         self.intro_drops.resize(self.w, 0.0);
         self.mus_bands.resize(self.w, 0);
+        self.mus_rad_l.resize(self.w, 0.0);
+        self.mus_rad_r.resize(self.w, 0.0);
         // trail migration
         let mut _trails = vec![
             TrailCell { ch: ' ', brightness: 0.0, color: Color::Rgb(0, 0, 0) }; 
@@ -1238,36 +1286,34 @@ impl Widget for &Game {
 
 // AudioTap constructor
 impl<S> AudioTap<S> where S: Source<Item = f32> {
-    fn new(decoder: S, samples: Arc<Mutex<VecDeque<f32>>>) -> Self {
-        let channels = decoder.channels().get(); // read audio file channels
-        Self { // return a Self
-            decoder,
-            samples,
-            channels,
-            i_channel: 0,
-            acc: 0.0
-        }
+    fn new(decoder: S, samples: Arc<Mutex<(VecDeque<f32>, VecDeque<f32>)>>) -> Self {
+        let channels = decoder.channels().get();
+        Self { decoder, samples, channels, i_channel: 0, acc: 0.0 }
     }
 }
 
 // code of the audiotap
 impl<S> Iterator for AudioTap<S> where S: Source<Item = f32> {
-    type Item = f32; // uhh
+    type Item = f32;
     fn next(&mut self) -> Option<Self::Item> {
-        let raw = self.decoder.next()?; // pull one sample from the audo
-        self.acc += raw; // add it to the accumulator
-        self.i_channel += 1; // increment channel index
-        if self.i_channel >= self.channels { // once sample (samples in case of stereo) have been collected, calculate mono and reset accumulator 
-            let mono = self.acc / (self.channels as f32);
-            self.acc = 0.0;
-            self.i_channel = 0;
-            // try and change the samples
+        let raw = self.decoder.next()?;
+        if self.channels == 1 {
             if let Ok(mut buf) = self.samples.try_lock() {
-                if buf.len() >= 2048 {
-                    buf.pop_front(); // remove oldest samples
-                }
-                buf.push_back(mono); // append the newest sample
+                if buf.0.len() >= 2048 { buf.0.pop_front(); buf.1.pop_front(); }
+                buf.0.push_back(raw);
+                buf.1.push_back(raw);
             }
+        } else {
+            if self.i_channel == 0 {
+                self.acc = raw;
+            } else if self.i_channel == 1 {
+                if let Ok(mut buf) = self.samples.try_lock() {
+                    if buf.0.len() >= 2048 { buf.0.pop_front(); buf.1.pop_front(); }
+                    buf.0.push_back(self.acc);
+                    buf.1.push_back(raw);
+                }
+            }
+            self.i_channel = (self.i_channel + 1) % self.channels;
         }
         Some(raw)
     }
