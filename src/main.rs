@@ -672,6 +672,12 @@ impl Game {
 
                     for i in 0..n {
                         let sym_i = (if i < n / 2 { i * 2 } else { (n - 1 - i) * 2 }).max(1);
+                        let b_l = self.mus_bands.get(sym_i).copied().unwrap_or(0) as f64;
+                        let b_r = self.mus_bands2.get(sym_i).copied().unwrap_or(0) as f64;
+                        let prev_l = self.mus_rad_l[i].max(base_r);
+                        let prev_r = self.mus_rad_r[i].max(base_r);
+                        let curr_l = prev_l + ((base_r + (b_l / 100.0) * max_spike) - prev_l) * sm;
+                        let curr_r = prev_r + ((base_r + (b_r / 100.0) * max_spike) - prev_r) * sm;
                         self.mus_rad_l[i] = curr_l;
                         self.mus_rad_r[i] = curr_r;
                         let ang_l = (i as f64 / n as f64) * PI * 2.0;
